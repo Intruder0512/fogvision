@@ -77,6 +77,9 @@ In hPanel, connect GitHub under **Websites > Manage > Advanced > Git**.
 - **Other plans:** publish the `deploy` branch into `public_html`. The workflow in
   `.github/workflows` rebuilds that branch on every push to `main`.
 
+The address in `index.html` (`og:url` and `og:image`) is used for the preview when the link is shared.
+Change it when the site moves to its own domain.
+
 Turn on SSL, or the camera will not start. The site must sit at the root of its domain or subdomain.
 
 `public/.htaccess` sends two headers (`Cross-Origin-Opener-Policy` and
