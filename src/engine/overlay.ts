@@ -1,3 +1,4 @@
+import { roundDistance, type AssistReading } from './assist'
 import { SPRITE_CELL, SPRITE_COLUMNS, type ShownSign } from './signs'
 import type { Box, Group, Track } from './tracker'
 
@@ -26,12 +27,44 @@ const COLOURS: Record<Group, string> = {
   person: '#ffffff', vehicle: '#ffc400', animal: '#7fe3ff', sign: '#8df0a4',
 }
 const DANGER = '#ff4b33'
+const LEAD = '#ff8a1f'
+const LANE = '#4fd8ff'
 
 /** Draws a box and a name for each object. `scale` sizes the lines and text. */
-export function drawTracks(ctx: CanvasRenderingContext2D, tracks: Track[], w: number, h: number, scale: number) {
-  for (const t of tracks) {
-    const label = t.danger ? `${t.label} closing in` : t.label
-    drawBox(ctx, t, label, t.danger ? DANGER : COLOURS[t.group], t.danger, w, h, scale)
+export function drawTracks(
+  ctx: CanvasRenderingContext2D, tracks: Track[], assist: AssistReading | null, w: number, h: number, scale: number,
+) {
+  // The vehicle in front goes last, on top of the others.
+  const lead = assist?.lead ?? null
+  for (const t of [...tracks].sort((a, b) => Number(a.id === lead?.id) - Number(b.id === lead?.id))) {
+    const isLead = t.id === lead?.id
+    const label = t.danger ? `${t.label} closing in` : isLead ? `${t.label}, about ${roundDistance(lead!.metres)}` : t.label
+    const colour = t.danger ? DANGER : isLead ? LEAD : COLOURS[t.group]
+    drawBox(ctx, t, label, colour, t.danger || isLead, w, h, scale)
+  }
+}
+
+/** Draws the lines of the lane the car is in. */
+export function drawLanes(ctx: CanvasRenderingContext2D, assist: AssistReading | null, w: number, h: number, scale: number) {
+  const lanes = assist?.lanes
+  if (!lanes) return
+  const x0 = lanes.x * w
+  const y0 = lanes.y * h
+  const near = h * 0.97 - y0
+  const far = near * 0.18
+  ctx.lineCap = 'round'
+  for (const side of ['left', 'right'] as const) {
+    const slope = lanes[side]
+    if (slope === null) continue
+    ctx.beginPath()
+    ctx.moveTo(x0 + slope * far, y0 + far)
+    ctx.lineTo(x0 + slope * near, y0 + near)
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'
+    ctx.lineWidth = 8 * scale
+    ctx.stroke()
+    ctx.strokeStyle = assist.drift === side ? DANGER : LANE
+    ctx.lineWidth = (assist.drift === side ? 6 : 4) * scale
+    ctx.stroke()
   }
 }
 
@@ -85,6 +118,6 @@ function drawBox(
   const ty = y - th >= 0 ? y - th : y
   ctx.fillStyle = colour
   ctx.fillRect(tx, ty, tw, th)
-  ctx.fillStyle = strong ? '#fff' : '#14191b'
+  ctx.fillStyle = colour === DANGER ? '#fff' : '#14191b'
   ctx.fillText(text, tx + 6 * scale, ty + th / 2 + scale)
 }

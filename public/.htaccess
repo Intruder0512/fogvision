@@ -6,7 +6,7 @@
   Header set Cross-Origin-Embedder-Policy "require-corp"
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
-  Header set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+  Header set Permissions-Policy "camera=(self), geolocation=(self), microphone=()"
 
   # Built files have a hash in their name, so they never change.
   <FilesMatch "-[A-Za-z0-9_-]{8}\.(js|mjs|css|wasm|woff2)$">

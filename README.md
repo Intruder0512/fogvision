@@ -6,7 +6,7 @@ people and animals ahead. Everything runs on the phone. Nothing is uploaded.
 Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-vision) (MIT License).
 
 > **Safety:** For a passenger or a dashboard-mounted phone. The driver should not hold or watch the
-> screen. It only enhances what the camera can already see. The boxes, signs and warnings miss things and
+> screen. It only enhances what the camera can already see. The boxes, signs, distances and warnings miss things and
 > are sometimes wrong. It does not replace fog lights, low speed or a safe following distance.
 
 ## What is new compared with the original
@@ -15,6 +15,10 @@ Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-visi
 |---|---|
 | Object detection | YOLOX finds vehicles, people, animals, traffic lights and stop signs. In fog it searches the cleared picture, whatever mode is on screen |
 | Indian road signs | Finds and reads 71 signs from the Indian standard (IRC:67): 14 speed limits, 22 rules and 35 warnings. They stay in a panel at the side of the screen after you pass: 12 seconds, or 60 for a speed limit. Direction boards and signs in other shapes are ignored |
+| Vehicle in front | Marks the vehicle in your path and shows its rough distance |
+| Too close | Shows the gap in seconds and warns when it stays under 2 seconds, above 20 km/h |
+| Lane drift | Finds the painted lines of your lane and beeps when you cross one, above 30 km/h |
+| Vehicle ahead has moved | Tells you when the vehicle in front drives off while you stand still |
 | Closing warning | Beeps and shows a red banner when an object straight ahead would be reached in under 2.5 seconds. It uses how fast the object grows, so no distance or camera calibration is needed |
 | Fog meter and Auto mode | Estimates how thick the fog is and picks Light fog, Dense fog, Night boost or Off |
 | Pictures and video | Saves what is on screen, boxes included. Recordings stop after 10 minutes and have no sound |
@@ -31,6 +35,23 @@ Checked on 1,500 real street frames from Bengaluru that were not used for traini
 it named 106 signs, and about 92 were right (counted by eye). Most mistakes were red shop boards read
 as "Stop". The live view does better than single frames, because several looks must agree. Signs that
 are small, dark, tilted or partly hidden are often missed.
+
+## Driver assist
+
+**Distance** comes from how wide a vehicle looks, using typical sizes (a car is about 1.7 m wide). It
+is counted from the phone. In a daytime highway video from a camera with a known lens, compared with
+the road's geometry (203 readings), it was typically within 10% up to 30 m, and 8 in 10 readings were
+within 18%. On a phone it is less exact until you set the distance correction in Tune: park 10 metres
+behind a car and move the slider until it reads 10. Auto-rickshaws are read as cars or trucks, so
+they seem farther away than they are.
+
+**Lane drift** needs clear painted lines. In about two minutes of ordinary highway video it gave no
+false alarms, and in a minute of sharp mountain bends it gave one. It worked the same with artificial
+fog. It cannot see your indicator, so a planned lane change can also trigger it.
+
+**Speed** comes from the phone's location, so the browser asks for permission. It is used only while
+the camera runs with Assist on, and is never stored or sent. Without it, distance and lane drift still
+work, but not the gap in seconds or "vehicle ahead has moved".
 
 ## Run it
 
@@ -73,6 +94,9 @@ allow it. Keep that in mind before adding analytics or an embedded map.
 | `src/engine/detector.ts`, `detector.worker.ts`, `yolox.ts` | Object detection, in the background |
 | `src/engine/signreader.ts`, `signs.worker.ts`, `signnet.ts` | Finds and reads road signs, in the background |
 | `src/engine/signs.ts`, `signs.json` | Which signs exist, and which are shown at the side |
+| `src/engine/assist.ts` | Vehicle in front, distance and driver warnings |
+| `src/engine/lanes.ts` | Finds the lane lines, without a neural network |
+| `src/speed.ts` | Speed from the phone's location |
 | `src/engine/tracker.ts` | Follows objects between frames, closing warning |
 | `src/components/` | Home page, live view, Tune panel |
 | `public/models/` | YOLOX-Nano ("Fast", 3.7 MB) and YOLOX-Tiny ("More accurate", 20 MB), and the two sign networks (2.6 MB) |

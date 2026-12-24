@@ -1,4 +1,5 @@
 import { PARAM_SPECS, PRESETS, type ModeId, type Params } from './engine/presets'
+import type { AssistOptions } from './engine/assist'
 import type { ModelId } from './engine/detector'
 
 export interface Settings {
@@ -9,11 +10,14 @@ export interface Settings {
   model: ModelId
   sound: boolean
   signs: boolean
+  assist: boolean
+  assistOptions: AssistOptions
 }
 
 const KEY = 'fogvision.settings.v1'
 const DEFAULTS: Settings = {
   mode: 'auto', custom: PRESETS.dense, split: 0.5, detect: true, model: 'fast', sound: true, signs: true,
+  assist: true, assistOptions: { drift: true, gap: true, moved: true, distanceScale: 1 },
 }
 
 export function loadSettings(): Settings {
@@ -34,6 +38,8 @@ export function loadSettings(): Settings {
       model: saved.model === 'accurate' ? 'accurate' : 'fast',
       sound: saved.sound ?? DEFAULTS.sound,
       signs: saved.signs ?? DEFAULTS.signs,
+      assist: saved.assist ?? DEFAULTS.assist,
+      assistOptions: { ...DEFAULTS.assistOptions, ...saved.assistOptions },
     }
   } catch {
     return DEFAULTS   // Storage can be blocked; the app works without it.

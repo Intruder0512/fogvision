@@ -1,10 +1,11 @@
 import {
-  ArrowLeft, Camera, Circle, Columns2, FolderOpen, Maximize, ScanSearch, SignpostBig, SlidersHorizontal, Square, Volume2, VolumeX,
+  ArrowLeft, CarFront, Camera, Circle, Columns2, FolderOpen, Maximize, ScanSearch, SignpostBig, SlidersHorizontal, Square, Volume2, VolumeX,
   type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Opening } from '../App'
-import { beep, download, keepAwake, timestamp, toggleFullscreen, unlockSound } from '../browser'
+import { download, keepAwake, play, timestamp, toggleFullscreen, unlockSound } from '../browser'
+import { roundDistance, type Lead } from '../engine/assist'
 import { FogEngine, type CameraFeatures, type EngineStatus } from '../engine/engine'
 import { fogLabel } from '../engine/fog'
 import { PRESETS, type ModeId } from '../engine/presets'
@@ -119,16 +120,38 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
 
   useEffect(() => engine?.setSigns(settings.signs), [engine, settings.signs])
 
+  useEffect(() => {
+    engine?.setAssist(settings.assist ? settings.assistOptions : null)
+  }, [engine, settings.assist, settings.assistOptions])
+
   const showing = status !== null && status.source !== 'none'
   useEffect(() => (showing ? keepAwake() : undefined), [showing])
 
   const danger = status?.danger ?? null
   useEffect(() => {
     if (!danger || !settings.sound) return
-    beep()
-    const timer = setInterval(beep, 900)
+    play('closing')
+    const timer = setInterval(() => play('closing'), 900)
     return () => clearInterval(timer)
   }, [danger, settings.sound])
+
+  const assist = status?.assist ?? null
+  const drift = assist?.drift ?? null
+  const moved = assist?.moved ?? false
+  const tooClose = assist?.lead?.tooClose ?? false
+  useEffect(() => {
+    if (drift && settings.sound) play('drift')
+  }, [drift, settings.sound])
+  useEffect(() => {
+    if (moved && settings.sound) play('moved')
+  }, [moved, settings.sound])
+  const lastGapSound = useRef(-Infinity)
+  useEffect(() => {
+    // In heavy traffic the gap is short all the time, so this sound is kept rare.
+    if (!tooClose || !settings.sound || performance.now() - lastGapSound.current < 20_000) return
+    lastGapSound.current = performance.now()
+    play('gap')
+  }, [tooClose, settings.sound])
 
   useEffect(() => {
     if (!notice) return
@@ -229,7 +252,9 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
         </div>
       )}
 
-      {danger && <div className="alert" role="alert">{danger} closing in</div>}
+      {danger ? <div className="alert" role="alert">{danger} closing in</div>
+        : drift ? <div className="alert" role="alert">Drifting {drift}</div>
+          : moved && <div className="alert is-calm" role="alert">Vehicle ahead has moved</div>}
 
       <div className={`bar top${visible ? '' : ' is-hidden'}`}>
         <button className="tool plain" onClick={onLeave} aria-label="Back to the home page">
@@ -238,6 +263,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
         {showing && status && <Readings status={status} settings={settings} />}
       </div>
 
+      {showing && assist?.lead && <LeadCard lead={assist.lead} />}
       {showing && status && status.signs.length > 0 && <SignPanel signs={status.signs} moved={tuning} />}
 
       {message && showing && <div className="notice" role="alert">{message}</div>}
@@ -248,6 +274,13 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
           <div className="tools">
             <Tool icon={ScanSearch} on={settings.detect} onClick={() => change({ detect: !settings.detect })}>
               Detect
+            </Tool>
+            <Tool
+              icon={CarFront} on={settings.assist}
+              // The vehicle in front comes from the object detector, so that is switched on too.
+              onClick={() => change(settings.assist ? { assist: false } : { assist: true, detect: true })}
+            >
+              Assist
             </Tool>
             <Tool icon={SignpostBig} on={settings.signs} onClick={() => change({ signs: !settings.signs })}>
               Signs
@@ -295,6 +328,9 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
       {tuning && showing && (
         <TunePanel
           params={params} onParams={(custom) => change({ mode: 'custom', custom })}
+          assist={settings.assist ? settings.assistOptions : null}
+          leadMetres={assist?.lead?.metres ?? null}
+          onAssist={(assistOptions) => change({ assistOptions })}
           model={settings.model} onModel={(model) => change({ model, detect: true })}
           camera={camera} zoom={zoom} farFocus={farFocus} onClose={() => setTuning(false)}
           onZoom={(z) => {
@@ -342,7 +378,22 @@ function Readings({ status, settings }: { status: EngineStatus; settings: Settin
       {settings.mode === 'auto' && <span>Auto: {MODE_NAMES[status.autoMode]}</span>}
       {objects && <span>{objects}</span>}
       {signs && <span>{signs}</span>}
+      {status.speed !== null && <span className="fps">{status.speed} km/h</span>}
+      {status.speedState === 'waiting' && <span>Finding speed…</span>}
+      {status.speedState === 'blocked' && <span>Allow location to see speed</span>}
       {status.fps !== null && <span className="fps">{status.fps} fps</span>}
+    </div>
+  )
+}
+
+/** The vehicle in front. Stays on screen when the controls are hidden. */
+function LeadCard({ lead }: { lead: Lead }) {
+  return (
+    <div className={`lead${lead.tooClose ? ' is-close' : ''}`}>
+      <span>{lead.label} ahead</span>
+      <strong><small>about</small> {roundDistance(lead.metres)}</strong>
+      {lead.gap !== null && <span>{lead.gap.toFixed(1)} s gap</span>}
+      {lead.tooClose && <span className="lead-warning">Too close</span>}
     </div>
   )
 }

@@ -1,10 +1,13 @@
+import { SpeedMeter, type SpeedState } from '../speed'
+import { DriveAssist, type AssistOptions, type AssistReading } from './assist'
 import { Detector, type ModelId } from './detector'
 import { chooseMode, type FogReading } from './fog'
+import { LaneFinder } from './lanes'
 import { FogPipeline, type FrameSource } from './pipeline'
 import { INPUT_SIZE } from './yolox'
 import { mixParams, PRESETS, type ModeId, type Params, type PresetId } from './presets'
 import { Tracker, type Track } from './tracker'
-import { drawSignBoxes, drawSignPanel, drawTracks, FittedPicture } from './overlay'
+import { drawLanes, drawSignBoxes, drawSignPanel, drawTracks, FittedPicture } from './overlay'
 import { SignReader } from './signreader'
 import { SignMemory, type ShownSign } from './signs'
 import spriteUrl from '../assets/signs.webp'
@@ -25,6 +28,11 @@ export interface EngineStatus {
   /** Newest first. */
   signs: ShownSign[]
   danger: string | null
+  /** Null while driver assist is off. */
+  assist: AssistReading | null
+  /** Whole km/h, or null when not known. */
+  speed: number | null
+  speedState: SpeedState
   recordingSince: number | null
 }
 
@@ -37,6 +45,7 @@ const MAX_SIDE = 1280
 const AUTO_DELAY_MS = 1500
 const DETECT_EVERY_MS = 100
 const READ_SIGNS_EVERY_MS = 200
+const FIND_LANES_EVERY_MS = 90
 const MAX_RECORDING_MS = 10 * 60_000
 
 // Camera controls that TypeScript's own types do not list yet.
@@ -49,7 +58,7 @@ type Extra = { zoom?: { min: number; max: number; step: number }; focusMode?: st
 export class FogEngine {
   status: EngineStatus = {
     source: 'none', fps: null, fog: null, autoMode: 'dense', detector: 'off', objects: 0, danger: null,
-    signReader: 'off', signs: [], recordingSince: null,
+    signReader: 'off', signs: [], assist: null, speed: null, speedState: 'off', recordingSince: null,
   }
 
   private pipeline: FogPipeline | null
@@ -85,6 +94,13 @@ export class FogEngine {
   private signVersion = 0
   private readonly sprite = new Image()
 
+  private assistOptions: AssistOptions | null = null
+  private readonly driveAssist = new DriveAssist()
+  private readonly laneFinder = new LaneFinder()
+  private readonly speedMeter = new SpeedMeter(() => this.update({ speedState: this.speedMeter.state }))
+  private lastLanes = 0
+  private zoom = 1
+
   private recorder: MediaRecorder | null = null
   private composite: HTMLCanvasElement | null = null
   private recordingTimer = 0
@@ -108,6 +124,7 @@ export class FogEngine {
     this.clearSource()
     this.detector?.dispose()
     this.signReader?.dispose()
+    this.speedMeter.stop()
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
     window.removeEventListener('resize', this.redraw)
@@ -237,8 +254,10 @@ export class FogEngine {
   private useSource(source: FrameSource, kind: SourceKind) {
     this.source = source
     this.pipeline?.reset()
+    this.zoom = 1
     this.redraw()
     this.update({ source: kind, fps: null, fog: null })
+    this.watchSpeed()
   }
 
   private clearSource() {
@@ -255,11 +274,15 @@ export class FogEngine {
     this.lastFrameTime = -1
     this.clearTracks()
     this.clearSigns()
+    this.clearAssist()
     if (this.status.source !== 'none') this.update({ source: 'none', fps: null, fog: null })
+    this.watchSpeed()
   }
 
   async setZoom(zoom: number) {
     this.tracker.reset()   // Zooming makes everything grow, which would look like closing in.
+    this.clearAssist()
+    this.zoom = zoom
     await this.constrain({ zoom })
   }
 
@@ -297,6 +320,7 @@ export class FogEngine {
           this.tracker.update(detections, 0)
         }
         this.showTracks(this.tracker.update(detections, this.lastDetection))
+        if (this.status.source === 'photo') this.assist(this.lastDetection)
       },
       error: (message) => {
         console.error('Detector:', message)
@@ -319,6 +343,61 @@ export class FogEngine {
     this.detectionVersion = this.sourceVersion
     this.detector.detect(frame, this.pipeline.width, this.pipeline.height)
     return true
+  }
+
+  // ---- Driver assist ----
+
+  setAssist(options: AssistOptions | null) {
+    const before = this.assistOptions
+    this.assistOptions = options
+    if (!options || !before) this.clearAssist()
+    this.watchSpeed()
+    this.redraw()
+  }
+
+  /** The phone's location is only used while the camera runs with driver assist on. */
+  private watchSpeed() {
+    if (this.assistOptions && this.status.source === 'camera') this.speedMeter.start()
+    else this.speedMeter.stop()
+  }
+
+  private assist(now: number) {
+    if (!this.assistOptions || !this.pipeline) return
+    const photo = this.status.source === 'photo'
+    if (!photo && now - this.lastLanes < FIND_LANES_EVERY_MS) return
+    const picture = this.pipeline.laneFrame()
+    if (!picture) return
+    this.lastLanes = now
+    let lanes = null
+    if (photo) {
+      // The lane finder wants to see lines hold still for a while, which they do in a photo.
+      this.laneFinder.reset()
+      for (let t = 0; t <= 1500; t += 100) lanes = this.laneFinder.update(picture, t)
+      this.driveAssist.reset()
+    } else {
+      lanes = this.laneFinder.update(picture, now)
+    }
+    this.showAssist(this.driveAssist.update({
+      tracks: this.tracks, lanes, speed: this.speedMeter.speed, aspect: picture.width / picture.height,
+      zoom: this.zoom, now,
+    }, this.assistOptions))
+  }
+
+  private showAssist(assist: AssistReading) {
+    const { speed } = this.speedMeter
+    const kmh = speed === null ? null : Math.round(speed * 3.6)
+    const before = this.status.assist
+    // The interface only shows rounded values, so it is not told about every small change.
+    if (before && assistKey(before) === assistKey(assist) && kmh === this.status.speed) this.status.assist = assist
+    else this.update({ assist, speed: kmh })
+    this.drawOverlay()
+  }
+
+  private clearAssist() {
+    this.driveAssist.reset()
+    this.laneFinder.reset()
+    if (this.status.assist) this.update({ assist: null, speed: null })
+    this.drawOverlay()
   }
 
   // ---- Road signs ----
@@ -403,10 +482,11 @@ export class FogEngine {
     const ctx = overlay.getContext('2d')!
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    if (!this.tracks.length && !this.status.signs.length) return
+    if (!this.tracks.length && !this.status.signs.length && !this.status.assist?.lanes) return
     const p = this.picture()
     ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr)
-    drawTracks(ctx, this.tracks, p.w, p.h, 1)
+    drawLanes(ctx, this.status.assist, p.w, p.h, 1)
+    drawTracks(ctx, this.tracks, this.status.assist, p.w, p.h, 1)
     drawSignBoxes(ctx, this.status.signs, p.w, p.h, 1)
   }
 
@@ -447,8 +527,10 @@ export class FogEngine {
     if (photo) {
       this.detect(now)
       this.readSigns(now)
-    } else if (fresh && !this.detect(now)) {
-      this.readSigns(now)
+      this.assist(now)
+    } else if (fresh) {
+      if (!this.detect(now)) this.readSigns(now)
+      this.assist(now)
     }
     if (this.redraws > 0) this.drawOverlay()
     if (this.recorder) this.drawComposite()
@@ -539,7 +621,8 @@ export class FogEngine {
     ctx.translate((c.width - w) / 2, (c.height - h) / 2)
     ctx.drawImage(canvas, 0, 0, w, h)
     const scale = Math.max(1, Math.max(w, h) / 900)
-    drawTracks(ctx, this.tracks, w, h, scale)
+    drawLanes(ctx, this.status.assist, w, h, scale)
+    drawTracks(ctx, this.tracks, this.status.assist, w, h, scale)
     drawSignBoxes(ctx, this.status.signs, w, h, scale)
     if (this.sprite.complete && this.sprite.naturalWidth) drawSignPanel(ctx, this.sprite, this.status.signs, w, scale)
     return c
@@ -590,6 +673,13 @@ export class FogEngine {
     this.recorder = null
     this.update({ recordingSince: null })
   }
+}
+
+/** What the interface shows of a reading, for telling whether it changed. */
+function assistKey({ lead, lanes, drift, moved }: AssistReading): string {
+  return [
+    lead?.label, lead && Math.round(lead.metres * 2), lead?.gap?.toFixed(1), lead?.tooClose, lanes !== null, drift, moved,
+  ].join()
 }
 
 function toCanvas(bitmap: ImageBitmap): HTMLCanvasElement {

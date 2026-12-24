@@ -12,21 +12,30 @@ export function unlockSound() {
   }
 }
 
-export function beep() {
+/** Each warning has its own sound, so it can be told apart without looking. */
+const SOUNDS = {
+  closing: { notes: [1040, 1040], length: 0.13, volume: 0.35 },
+  drift: { notes: [520, 520, 520], length: 0.1, volume: 0.35 },
+  gap: { notes: [780], length: 0.2, volume: 0.25 },
+  moved: { notes: [660, 880], length: 0.16, volume: 0.25 },
+}
+
+export function play(name: keyof typeof SOUNDS) {
   if (audio?.state !== 'running') return
-  const start = audio.currentTime
-  for (const at of [0, 0.18]) {
-    const tone = audio.createOscillator()
-    const volume = audio.createGain()
-    tone.frequency.value = 1040
-    volume.gain.setValueAtTime(0, start + at)
-    volume.gain.linearRampToValueAtTime(0.35, start + at + 0.01)
-    volume.gain.setValueAtTime(0.35, start + at + 0.1)
-    volume.gain.linearRampToValueAtTime(0, start + at + 0.13)
-    tone.connect(volume).connect(audio.destination)
-    tone.start(start + at)
-    tone.stop(start + at + 0.14)
-  }
+  const { notes, length, volume } = SOUNDS[name]
+  notes.forEach((frequency, i) => {
+    const start = audio!.currentTime + i * (length + 0.05)
+    const tone = audio!.createOscillator()
+    const level = audio!.createGain()
+    tone.frequency.value = frequency
+    level.gain.setValueAtTime(0, start)
+    level.gain.linearRampToValueAtTime(volume, start + 0.01)
+    level.gain.setValueAtTime(volume, start + length - 0.03)
+    level.gain.linearRampToValueAtTime(0, start + length)
+    tone.connect(level).connect(audio!.destination)
+    tone.start(start)
+    tone.stop(start + length + 0.01)
+  })
 }
 
 export function download(blob: Blob, name: string) {

@@ -1,11 +1,25 @@
 import { X } from 'lucide-react'
 import { PARAM_SPECS, type Params } from '../engine/presets'
+import type { AssistOptions } from '../engine/assist'
 import type { ModelId } from '../engine/detector'
 import type { CameraFeatures } from '../engine/engine'
 
-export function TunePanel({ params, onParams, model, onModel, camera, zoom, onZoom, farFocus, onFarFocus, onClose }: {
+const ASSIST_CHECKS: ['gap' | 'drift' | 'moved', string, string][] = [
+  ['gap', 'Too close', 'Less than 2 seconds behind, above 20 km/h. Needs location.'],
+  ['drift', 'Lane drift', 'Needs clear lane lines. Quiet below 30 km/h.'],
+  ['moved', 'Vehicle ahead has moved', 'When you are standing still. Needs location.'],
+]
+
+export function TunePanel({
+  params, onParams, assist, leadMetres, onAssist, model, onModel, camera, zoom, onZoom, farFocus, onFarFocus, onClose,
+}: {
   params: Params
   onParams: (p: Params) => void
+  /** Null while driver assist is off. */
+  assist: AssistOptions | null
+  /** Metres to the vehicle in front, for setting the correction. */
+  leadMetres: number | null
+  onAssist: (o: AssistOptions) => void
   model: ModelId
   onModel: (m: ModelId) => void
   camera: CameraFeatures | null
@@ -36,6 +50,26 @@ export function TunePanel({ params, onParams, model, onModel, camera, zoom, onZo
               Lock focus on the distance
             </label>
           )}
+        </fieldset>
+      )}
+
+      {assist && (
+        <fieldset>
+          <legend>Driver assist</legend>
+          {ASSIST_CHECKS.map(([key, name, note]) => (
+            <label className="check" key={key}>
+              <input type="checkbox" checked={assist[key]} onChange={(e) => onAssist({ ...assist, [key]: e.target.checked })} />
+              <span>{name} <small>{note}</small></span>
+            </label>
+          ))}
+          <Slider
+            name="Distance correction" min={0.5} max={2} step={0.05} digits={2} value={assist.distanceScale}
+            onChange={(distanceScale) => onAssist({ ...assist, distanceScale })}
+          />
+          <p className="hint">
+            To set it, park with the phone 10 metres behind a car. Move the slider until it reads 10.{' '}
+            <strong>{leadMetres === null ? 'No vehicle ahead now.' : `Now ${leadMetres.toFixed(1)} m.`}</strong>
+          </p>
         </fieldset>
       )}
 

@@ -19,6 +19,7 @@ import flowFrag from './shaders/flow.frag?raw'
 import toonFrag from './shaders/toon.frag?raw'
 import { isNeutral, PRESETS, type Params } from './presets'
 import { measureFog, type FogReading } from './fog'
+import type { GreyPicture } from './lanes'
 
 export type FrameSource = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
 
@@ -47,6 +48,7 @@ export interface DetectorFrame {
 
 const DEHAZE_KEYS = ['omega', 'cgain', 'flat', 'expo', 'gam', 'dn', 'edge', 'mono', 'sat'] as const
 const STATS_EVERY = 6
+const LANE_SIDE = 480
 
 interface Target {
   tex: WebGLTexture
@@ -136,6 +138,7 @@ export class FogPipeline {
   private b: Buffers | null = null
   private half: HalfBuffers | null = null
   private detector: Target | null = null
+  private lane: Target | null = null
   private statPixels = new Uint8Array(0)
   private resetHistory = true
   private airlight = -1
@@ -209,6 +212,8 @@ export class FogPipeline {
     this.free(this.b)
     this.free(this.half)
     this.half = null
+    if (this.lane) this.free([this.lane])
+    this.lane = null
     this.width = this.canvas.width = w
     this.height = this.canvas.height = h
     const sw = Math.ceil(w / 8)
@@ -362,6 +367,28 @@ export class FogPipeline {
     const pixels = new Uint8Array(this.width * this.height * 4)
     gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
     return { pixels, width: this.width, height: this.height, cleared: source !== this.b.accA }
+  }
+
+  /** A small brightness picture for the lane finder. Leaves blue out, so yellow lines stand out too. */
+  laneFrame(): GreyPicture | null {
+    if (!this.b || this.airlight < 0) return null
+    const { gl, programs } = this
+    const source = this.searchable().tex
+    const half = this.halfBuffers()
+    programs.copy.use().texture('uSrc', 0, source)
+    this.draw(half.a)
+    const s = Math.min(1, LANE_SIDE / Math.max(this.width, this.height))
+    this.lane ??= this.newTarget(Math.round(this.width * s), Math.round(this.height * s))
+    const { w, h } = this.lane
+    programs.copy.texture('uSrc', 0, half.a.tex)
+    this.draw(this.lane)
+    const pixels = new Uint8Array(w * h * 4)
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const data = new Uint8Array(w * h)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0, i = (h - 1 - y) * w * 4, o = y * w; x < w; x++, i += 4) data[o + x] = (pixels[i] + pixels[i + 1]) >> 1
+    }
+    return { data, width: w, height: h }
   }
 
   /** The picture as `size` x `size`, aligned to the top left, with grey padding. */
