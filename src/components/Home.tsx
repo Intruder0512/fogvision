@@ -3,6 +3,7 @@ import { unlockSound } from '../browser'
 import type { Opening } from '../App'
 import { FilePicker } from './FilePicker'
 import { HeroDemo } from './HeroDemo'
+import { HowItWorks } from './HowItWorks'
 import { SignIcon } from './SignIcon'
 import { SIGN_KINDS, type SignKind } from '../engine/signs'
 
@@ -53,7 +54,7 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
       <header className="hero">
         <HeroDemo />
         <div className="hero-text">
-          <p className="brand">Fog Vision</p>
+          <p className="brand">RastaDrishti</p>
           <h1>See the road through the fog</h1>
           <p className="lede">
             Point your phone's rear camera at the road. The fog clears on screen as you watch, and vehicles, people
@@ -81,6 +82,8 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
             </p>
           </div>
         </section>
+
+        <HowItWorks />
 
         <section className="features" aria-labelledby="features-title">
           <h2 id="features-title">What it does</h2>
@@ -119,7 +122,7 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
             </p>
             {install && (
               <button className="button" onClick={() => void install.prompt().finally(() => setInstall(null))}>
-                Install Fog Vision
+                Install RastaDrishti
               </button>
             )}
           </div>

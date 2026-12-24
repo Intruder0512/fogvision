@@ -1,4 +1,6 @@
-# Fog Vision
+# RastaDrishti
+
+"Road vision" in Hindi.
 
 A React website that clears fog from a phone's rear camera view, live, and marks the vehicles,
 people and animals ahead. Everything runs on the phone. Nothing is uploaded.

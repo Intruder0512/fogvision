@@ -14,6 +14,7 @@ export interface Settings {
   assistOptions: AssistOptions
 }
 
+// The app's first name. Kept, so people do not lose their settings.
 const KEY = 'fogvision.settings.v1'
 const DEFAULTS: Settings = {
   mode: 'auto', custom: PRESETS.dense, split: 0.5, detect: true, model: 'fast', sound: true, signs: true,

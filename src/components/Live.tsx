@@ -185,7 +185,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
 
   const savePicture = async () => {
     try {
-      download(await engine!.snapshot(), `fogvision_${timestamp()}.jpg`)
+      download(await engine!.snapshot(), `rastadrishti_${timestamp()}.jpg`)
       setNotice('Picture saved')
     } catch {
       setNotice('The picture could not be saved')
@@ -196,7 +196,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
     if (status?.recordingSince) return engine!.stopRecording()
     try {
       engine!.startRecording((video) => {
-        download(video, `fogvision_${timestamp()}.${video.type === 'video/mp4' ? 'mp4' : 'webm'}`)
+        download(video, `rastadrishti_${timestamp()}.${video.type === 'video/mp4' ? 'mp4' : 'webm'}`)
         setNotice('Video saved')
       })
     } catch {
@@ -209,7 +209,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
       <div className="live">
         <div className="live-empty">
           <h1>This browser cannot run the filter</h1>
-          <p>Fog Vision needs WebGL. Update your browser, or turn on hardware acceleration in its settings.</p>
+          <p>RastaDrishti needs WebGL. Update your browser, or turn on hardware acceleration in its settings.</p>
           <button className="button primary" onClick={onLeave}>Go back</button>
         </div>
       </div>

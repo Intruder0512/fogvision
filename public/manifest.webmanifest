@@ -1,6 +1,6 @@
 {
-  "name": "Fog Vision",
-  "short_name": "Fog Vision",
+  "name": "RastaDrishti",
+  "short_name": "RastaDrishti",
   "description": "Clears fog from your camera view and marks what is ahead.",
   "start_url": "/",
   "scope": "/",
