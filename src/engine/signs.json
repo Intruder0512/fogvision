@@ -1,0 +1,357 @@
+[
+ {
+  "id": "stop",
+  "name": "Stop",
+  "group": "rule"
+ },
+ {
+  "id": "give-way",
+  "name": "Give way",
+  "group": "rule"
+ },
+ {
+  "id": "no-entry",
+  "name": "No entry",
+  "group": "rule"
+ },
+ {
+  "id": "no-parking",
+  "name": "No parking",
+  "group": "rule"
+ },
+ {
+  "id": "no-stopping",
+  "name": "No stopping",
+  "group": "rule"
+ },
+ {
+  "id": "no-u-turn",
+  "name": "No U-turn",
+  "group": "rule"
+ },
+ {
+  "id": "no-left-turn",
+  "name": "No left turn",
+  "group": "rule"
+ },
+ {
+  "id": "no-right-turn",
+  "name": "No right turn",
+  "group": "rule"
+ },
+ {
+  "id": "no-overtaking",
+  "name": "No overtaking",
+  "group": "rule"
+ },
+ {
+  "id": "no-horn",
+  "name": "No horn",
+  "group": "rule"
+ },
+ {
+  "id": "no-trucks",
+  "name": "No trucks",
+  "group": "rule"
+ },
+ {
+  "id": "no-pedestrians",
+  "name": "No pedestrians",
+  "group": "rule"
+ },
+ {
+  "id": "no-cycles",
+  "name": "No cycles",
+  "group": "rule"
+ },
+ {
+  "id": "height-limit",
+  "name": "Height limit",
+  "group": "rule"
+ },
+ {
+  "id": "speed-10",
+  "name": "Speed limit 10",
+  "group": "speed"
+ },
+ {
+  "id": "speed-15",
+  "name": "Speed limit 15",
+  "group": "speed"
+ },
+ {
+  "id": "speed-20",
+  "name": "Speed limit 20",
+  "group": "speed"
+ },
+ {
+  "id": "speed-25",
+  "name": "Speed limit 25",
+  "group": "speed"
+ },
+ {
+  "id": "speed-30",
+  "name": "Speed limit 30",
+  "group": "speed"
+ },
+ {
+  "id": "speed-40",
+  "name": "Speed limit 40",
+  "group": "speed"
+ },
+ {
+  "id": "speed-50",
+  "name": "Speed limit 50",
+  "group": "speed"
+ },
+ {
+  "id": "speed-60",
+  "name": "Speed limit 60",
+  "group": "speed"
+ },
+ {
+  "id": "speed-65",
+  "name": "Speed limit 65",
+  "group": "speed"
+ },
+ {
+  "id": "speed-70",
+  "name": "Speed limit 70",
+  "group": "speed"
+ },
+ {
+  "id": "speed-80",
+  "name": "Speed limit 80",
+  "group": "speed"
+ },
+ {
+  "id": "speed-90",
+  "name": "Speed limit 90",
+  "group": "speed"
+ },
+ {
+  "id": "speed-100",
+  "name": "Speed limit 100",
+  "group": "speed"
+ },
+ {
+  "id": "speed-120",
+  "name": "Speed limit 120",
+  "group": "speed"
+ },
+ {
+  "id": "keep-left",
+  "name": "Keep left",
+  "group": "must"
+ },
+ {
+  "id": "turn-left",
+  "name": "Turn left",
+  "group": "must"
+ },
+ {
+  "id": "turn-right",
+  "name": "Turn right",
+  "group": "must"
+ },
+ {
+  "id": "ahead-only",
+  "name": "Ahead only",
+  "group": "must"
+ },
+ {
+  "id": "ahead-or-left",
+  "name": "Ahead or left",
+  "group": "must"
+ },
+ {
+  "id": "ahead-or-right",
+  "name": "Ahead or right",
+  "group": "must"
+ },
+ {
+  "id": "roundabout-must",
+  "name": "Roundabout",
+  "group": "must"
+ },
+ {
+  "id": "sound-horn",
+  "name": "Sound horn",
+  "group": "must"
+ },
+ {
+  "id": "left-bend",
+  "name": "Left bend",
+  "group": "warn"
+ },
+ {
+  "id": "right-bend",
+  "name": "Right bend",
+  "group": "warn"
+ },
+ {
+  "id": "left-hairpin",
+  "name": "Left hairpin bend",
+  "group": "warn"
+ },
+ {
+  "id": "right-hairpin",
+  "name": "Right hairpin bend",
+  "group": "warn"
+ },
+ {
+  "id": "left-reverse-bend",
+  "name": "Bends, first left",
+  "group": "warn"
+ },
+ {
+  "id": "right-reverse-bend",
+  "name": "Bends, first right",
+  "group": "warn"
+ },
+ {
+  "id": "crossroads",
+  "name": "Crossroads",
+  "group": "warn"
+ },
+ {
+  "id": "side-road-left",
+  "name": "Side road on left",
+  "group": "warn"
+ },
+ {
+  "id": "side-road-right",
+  "name": "Side road on right",
+  "group": "warn"
+ },
+ {
+  "id": "t-junction",
+  "name": "T-junction",
+  "group": "warn"
+ },
+ {
+  "id": "y-junction",
+  "name": "Y-junction",
+  "group": "warn"
+ },
+ {
+  "id": "roundabout",
+  "name": "Roundabout ahead",
+  "group": "warn"
+ },
+ {
+  "id": "narrow-road",
+  "name": "Road narrows",
+  "group": "warn"
+ },
+ {
+  "id": "road-widens",
+  "name": "Road widens",
+  "group": "warn"
+ },
+ {
+  "id": "narrow-bridge",
+  "name": "Narrow bridge",
+  "group": "warn"
+ },
+ {
+  "id": "slippery",
+  "name": "Slippery road",
+  "group": "warn"
+ },
+ {
+  "id": "loose-gravel",
+  "name": "Loose gravel",
+  "group": "warn"
+ },
+ {
+  "id": "pedestrian-crossing",
+  "name": "Pedestrian crossing",
+  "group": "warn"
+ },
+ {
+  "id": "school",
+  "name": "School ahead",
+  "group": "warn"
+ },
+ {
+  "id": "men-at-work",
+  "name": "Men at work",
+  "group": "warn"
+ },
+ {
+  "id": "cattle",
+  "name": "Cattle",
+  "group": "warn"
+ },
+ {
+  "id": "cycle-crossing",
+  "name": "Cycle crossing",
+  "group": "warn"
+ },
+ {
+  "id": "falling-rocks",
+  "name": "Falling rocks",
+  "group": "warn"
+ },
+ {
+  "id": "steep-ascent",
+  "name": "Steep climb",
+  "group": "warn"
+ },
+ {
+  "id": "steep-descent",
+  "name": "Steep descent",
+  "group": "warn"
+ },
+ {
+  "id": "speed-breaker",
+  "name": "Speed breaker",
+  "group": "warn"
+ },
+ {
+  "id": "rough-road",
+  "name": "Rough road",
+  "group": "warn"
+ },
+ {
+  "id": "dip",
+  "name": "Dangerous dip",
+  "group": "warn"
+ },
+ {
+  "id": "level-crossing-gate",
+  "name": "Railway crossing with gate",
+  "group": "warn"
+ },
+ {
+  "id": "level-crossing-open",
+  "name": "Railway crossing without gate",
+  "group": "warn"
+ },
+ {
+  "id": "merge-left",
+  "name": "Traffic joins from left",
+  "group": "warn"
+ },
+ {
+  "id": "merge-right",
+  "name": "Traffic joins from right",
+  "group": "warn"
+ },
+ {
+  "id": "two-way",
+  "name": "Two-way traffic",
+  "group": "warn"
+ },
+ {
+  "id": "signals",
+  "name": "Traffic lights ahead",
+  "group": "warn"
+ },
+ {
+  "id": "danger",
+  "name": "Danger",
+  "group": "warn"
+ }
+]

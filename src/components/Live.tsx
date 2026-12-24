@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, Camera, Circle, Columns2, FolderOpen, Maximize, ScanSearch, SlidersHorizontal, Square, Volume2, VolumeX,
+  ArrowLeft, Camera, Circle, Columns2, FolderOpen, Maximize, ScanSearch, SignpostBig, SlidersHorizontal, Square, Volume2, VolumeX,
   type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
@@ -9,7 +9,9 @@ import { FogEngine, type CameraFeatures, type EngineStatus } from '../engine/eng
 import { fogLabel } from '../engine/fog'
 import { PRESETS, type ModeId } from '../engine/presets'
 import { loadSettings, saveSettings, type Settings } from '../settings'
+import { SIGN_KINDS, type ShownSign } from '../engine/signs'
 import { FilePicker } from './FilePicker'
+import { SignIcon } from './SignIcon'
 import { TunePanel } from './TunePanel'
 
 const MODES: [ModeId, string][] = [
@@ -114,6 +116,8 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   useEffect(() => {
     engine?.setDetection(settings.detect ? settings.model : null)
   }, [engine, settings.detect, settings.model])
+
+  useEffect(() => engine?.setSigns(settings.signs), [engine, settings.signs])
 
   const showing = status !== null && status.source !== 'none'
   useEffect(() => (showing ? keepAwake() : undefined), [showing])
@@ -234,6 +238,8 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
         {showing && status && <Readings status={status} settings={settings} />}
       </div>
 
+      {showing && status && status.signs.length > 0 && <SignPanel signs={status.signs} moved={tuning} />}
+
       {message && showing && <div className="notice" role="alert">{message}</div>}
       {notice && <div className="notice" role="status">{notice}</div>}
 
@@ -242,6 +248,9 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
           <div className="tools">
             <Tool icon={ScanSearch} on={settings.detect} onClick={() => change({ detect: !settings.detect })}>
               Detect
+            </Tool>
+            <Tool icon={SignpostBig} on={settings.signs} onClick={() => change({ signs: !settings.signs })}>
+              Signs
             </Tool>
             <Tool
               icon={settings.sound ? Volume2 : VolumeX} on={settings.sound}
@@ -320,6 +329,8 @@ function Readings({ status, settings }: { status: EngineStatus; settings: Settin
   const objects = detector === 'loading' ? 'Loading detector…'
     : detector === 'failed' ? 'Detector could not load. Turn Detect off and on to retry.'
       : detector === 'on' ? (status.objects === 1 ? '1 object' : `${status.objects} objects`) : null
+  const signs = status.signReader === 'loading' ? 'Loading sign reader…'
+    : status.signReader === 'failed' ? 'Sign reader could not load. Turn Signs off and on to retry.' : null
   return (
     <div className="readings">
       {fog && (
@@ -330,8 +341,23 @@ function Readings({ status, settings }: { status: EngineStatus; settings: Settin
       )}
       {settings.mode === 'auto' && <span>Auto: {MODE_NAMES[status.autoMode]}</span>}
       {objects && <span>{objects}</span>}
+      {signs && <span>{signs}</span>}
       {status.fps !== null && <span className="fps">{status.fps} fps</span>}
     </div>
+  )
+}
+
+/** The road signs seen lately, newest at the top. Stays on screen when the controls are hidden. */
+function SignPanel({ signs, moved }: { signs: ShownSign[]; moved: boolean }) {
+  return (
+    <ul className={`signs${moved ? ' is-left' : ''}`} aria-label="Road signs" aria-live="polite">
+      {signs.map(({ kind }) => (
+        <li key={kind}>
+          <SignIcon kind={kind} />
+          {SIGN_KINDS[kind].name}
+        </li>
+      ))}
+    </ul>
   )
 }
 

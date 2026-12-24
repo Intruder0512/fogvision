@@ -8,11 +8,12 @@ export interface Settings {
   detect: boolean
   model: ModelId
   sound: boolean
+  signs: boolean
 }
 
 const KEY = 'fogvision.settings.v1'
 const DEFAULTS: Settings = {
-  mode: 'auto', custom: PRESETS.dense, split: 0.5, detect: true, model: 'fast', sound: true,
+  mode: 'auto', custom: PRESETS.dense, split: 0.5, detect: true, model: 'fast', sound: true, signs: true,
 }
 
 export function loadSettings(): Settings {
@@ -32,6 +33,7 @@ export function loadSettings(): Settings {
       detect: saved.detect ?? DEFAULTS.detect,
       model: saved.model === 'accurate' ? 'accurate' : 'fast',
       sound: saved.sound ?? DEFAULTS.sound,
+      signs: saved.signs ?? DEFAULTS.signs,
     }
   } catch {
     return DEFAULTS   // Storage can be blocked; the app works without it.

@@ -112,6 +112,16 @@ main p + p, main p + .button { margin-top: 1rem; }
   .hero .actions { gap: .5rem; flex-wrap: nowrap; }
 }
 
+.sign-icon { display: block; width: 100%; aspect-ratio: 1; }
+.sign-guide h3 { margin: 0 0 1rem; font-size: 1.1875rem; font-weight: 750; }
+.sign-guide div + div { margin-top: 2.5rem; }
+.sign-guide ul {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+}
+.sign-guide li { font-size: .875rem; line-height: 1.25; text-align: center; }
+.sign-guide .sign-icon { width: 4rem; margin: 0 auto .4rem; }
+
 /* Live view: dark, so the screen does not glare in a dark car. */
 
 .live {
@@ -198,6 +208,21 @@ main p + p, main p + .button { margin-top: 1rem; }
 .check { display: flex; align-items: flex-start; gap: .6rem; padding: .55rem 0; line-height: 1.35; }
 .check input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--highway); }
 
+/* The signs last seen, down the side of the picture. */
+.signs {
+  position: absolute; z-index: 1; right: max(.5rem, env(safe-area-inset-right));
+  top: calc(max(.5rem, env(safe-area-inset-top)) + 4rem); margin: 0; padding: 0; list-style: none; width: 6.5rem;
+  display: grid; gap: .4rem; pointer-events: none;
+}
+.signs.is-left { right: auto; left: max(.5rem, env(safe-area-inset-left)); }
+.signs li {
+  padding: .5rem .4rem .35rem; background: rgb(0 0 0 / .72); border-radius: 6px; font-size: .8125rem; font-weight: 650;
+  line-height: 1.15; text-align: center;
+}
+.signs .sign-icon { width: 4rem; margin: 0 auto .3rem; }
+.signs li:first-child { font-size: .9375rem; }
+.signs li:first-child .sign-icon { width: 5.25rem; }
+
 @media (max-width: 760px) and (orientation: portrait) {
   .tune { top: auto; left: .5rem; width: auto; height: 42%; }
 }
@@ -209,6 +234,8 @@ main p + p, main p + .button { margin-top: 1rem; }
   .tool { height: 3rem; min-width: 3.75rem; font-size: .75rem; gap: .15rem; }
   .tool svg { width: 1.125rem; height: 1.125rem; }
   .tune { bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  .signs { top: max(.5rem, env(safe-area-inset-top)); }
+  .signs li:nth-child(n + 3) { display: none; }
   .notice { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {

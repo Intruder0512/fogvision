@@ -3,3 +3,11 @@ dist/
 *.local
 .env*
 .DS_Store
+
+training/sprites/
+training/backgrounds/
+training/fonts/
+training/*.pkl
+training/*.np?
+training/*.keras
+__pycache__/

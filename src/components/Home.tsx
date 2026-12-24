@@ -3,6 +3,8 @@ import { unlockSound } from '../browser'
 import type { Opening } from '../App'
 import { FilePicker } from './FilePicker'
 import { HeroDemo } from './HeroDemo'
+import { SignIcon } from './SignIcon'
+import { SIGN_KINDS, type SignKind } from '../engine/signs'
 
 interface InstallEvent extends Event {
   prompt: () => Promise<unknown>
@@ -11,10 +13,15 @@ interface InstallEvent extends Event {
 const FEATURES = [
   ['Clears the haze', 'Works out how thick the fog is around each part of the picture and removes it, many times a second.'],
   ['Marks what is ahead', 'Puts a box around vehicles, people and animals. It searches the cleared picture, so it finds things the foggy one hides.'],
+  ['Reads Indian road signs', 'Spots speed limits, warnings and other signs, and keeps them at the side of the screen after you pass.'],
   ['Warns when something closes in', 'Beeps and turns the box red when an object straight ahead is growing fast.'],
   ['Picks the mode for you', 'Auto reads the fog and the light, then switches between Light fog, Dense fog, Night boost and Off.'],
   ['Shows the lanes', 'Lane assist paints road markings and edges amber. Cartoon reduces the scene to bold shapes.'],
   ['Saves what you see', 'Take a picture or record up to 10 minutes. Both go straight to your phone.'],
+]
+
+const SIGN_GROUPS: [string, SignKind['group'][]][] = [
+  ['Rules', ['rule', 'must']], ['Speed limits, in km/h', ['speed']], ['Warnings', ['warn']],
 ]
 
 export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
@@ -67,7 +74,7 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
               This is for a passenger or a dashboard-mounted phone. The driver should not hold or watch the screen.
             </p>
             <p>
-              It only enhances what the camera can already see. The boxes and warnings will miss things and are
+              It only enhances what the camera can already see. The boxes, signs and warnings will miss things and are
               sometimes wrong, so never rely on them. Fog lights, low speed and a safe distance still matter most.
             </p>
           </div>
@@ -85,11 +92,27 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
           </dl>
         </section>
 
+        <section className="sign-guide" aria-labelledby="signs-title">
+          <h2 id="signs-title">Signs it can read</h2>
+          <div>
+            {SIGN_GROUPS.map(([title, groups]) => (
+              <div key={title}>
+                <h3>{title}</h3>
+                <ul>
+                  {SIGN_KINDS.map((s, kind) => groups.includes(s.group) && (
+                    <li key={s.id}><SignIcon kind={kind} />{s.name.replace('Speed limit ', '')}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+
         <section className="offline" aria-labelledby="offline-title">
           <h2 id="offline-title">Works without signal</h2>
           <div>
             <p>
-              Open the live view once with a connection, with Detect turned on. After that it works offline. Add it to
+              Open the live view once with a connection, with Detect and Signs turned on. After that it works offline. Add it to
               your home screen to open it like an app.
             </p>
             {install && (
@@ -105,6 +128,7 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
         <p>
           Based on <a href="https://github.com/nsisodiya/fog-vision">Fog Vision by Narendra Sisodiya</a>, MIT License.
           Object detection by <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a>, Apache License 2.0.
+          Sign drawings adapted from <a href="https://github.com/mapillary/mapillary_sprite_source">Mapillary</a>, MIT License.
         </p>
         <p><a href="https://github.com/Intruder0512/fogvision">Source code</a></p>
       </footer>

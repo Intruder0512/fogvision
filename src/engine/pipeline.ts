@@ -30,6 +30,15 @@ export interface FrameOptions {
   lineWidth: number
 }
 
+/** The whole picture for the sign reader: RGBA, bottom row first. */
+export interface SignFrame {
+  pixels: Uint8Array<ArrayBuffer>
+  width: number
+  height: number
+  /** True when the fog filter was applied. */
+  cleared: boolean
+}
+
 /** Where the picture sits inside the square detector input, in detector pixels. */
 export interface DetectorFrame {
   pixels: Uint8Array<ArrayBuffer>
@@ -336,18 +345,30 @@ export class FogPipeline {
   }
 
   /**
-   * Makes the picture for the object detector from the last frame: `size` x `size`, top-left
-   * aligned, grey padding. In fog it is always the strongly cleared picture, whatever mode is on
-   * screen, because the detector misses most objects in the raw one.
+   * The last frame for the object detector and the sign reader. In fog it is always the strongly
+   * cleared picture, whatever mode is on screen, because they miss most things in the raw one.
    */
+  private searchable(): Target {
+    if ((this.fog?.density ?? 0) <= 0.15) return this.b!.accA
+    this.dehaze({ ...PRESETS.dense, sat: 1 }, null, this.b!.full)
+    return this.b!.full
+  }
+
+  signFrame(): SignFrame | null {
+    if (!this.b || this.airlight < 0) return null
+    const { gl } = this
+    const source = this.searchable()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, source.fbo)
+    const pixels = new Uint8Array(this.width * this.height * 4)
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    return { pixels, width: this.width, height: this.height, cleared: source !== this.b.accA }
+  }
+
+  /** The picture as `size` x `size`, aligned to the top left, with grey padding. */
   detectorFrame(size: number): DetectorFrame | null {
     if (!this.b || this.airlight < 0) return null
     const { gl, programs } = this
-    let source = this.b.accA.tex
-    if ((this.fog?.density ?? 0) > 0.15) {
-      this.dehaze({ ...PRESETS.dense, sat: 1 }, null, this.b.full)
-      source = this.b.full.tex
-    }
+    const source = this.searchable().tex
     // Halve first, so fine detail is averaged rather than skipped.
     const half = this.halfBuffers()
     programs.copy.use().texture('uSrc', 0, source)

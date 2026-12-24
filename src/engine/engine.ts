@@ -4,7 +4,10 @@ import { FogPipeline, type FrameSource } from './pipeline'
 import { INPUT_SIZE } from './yolox'
 import { mixParams, PRESETS, type ModeId, type Params, type PresetId } from './presets'
 import { Tracker, type Track } from './tracker'
-import { drawTracks, FittedPicture } from './overlay'
+import { drawSignBoxes, drawSignPanel, drawTracks, FittedPicture } from './overlay'
+import { SignReader } from './signreader'
+import { SignMemory, type ShownSign } from './signs'
+import spriteUrl from '../assets/signs.webp'
 
 export type SourceKind = 'none' | 'camera' | 'photo' | 'video'
 export type DetectorState = 'off' | 'loading' | 'on' | 'failed'
@@ -18,6 +21,9 @@ export interface EngineStatus {
   autoMode: PresetId
   detector: DetectorState
   objects: number
+  signReader: DetectorState
+  /** Newest first. */
+  signs: ShownSign[]
   danger: string | null
   recordingSince: number | null
 }
@@ -30,6 +36,7 @@ export interface CameraFeatures {
 const MAX_SIDE = 1280
 const AUTO_DELAY_MS = 1500
 const DETECT_EVERY_MS = 100
+const READ_SIGNS_EVERY_MS = 200
 const MAX_RECORDING_MS = 10 * 60_000
 
 // Camera controls that TypeScript's own types do not list yet.
@@ -42,7 +49,7 @@ type Extra = { zoom?: { min: number; max: number; step: number }; focusMode?: st
 export class FogEngine {
   status: EngineStatus = {
     source: 'none', fps: null, fog: null, autoMode: 'dense', detector: 'off', objects: 0, danger: null,
-    recordingSince: null,
+    signReader: 'off', signs: [], recordingSince: null,
   }
 
   private pipeline: FogPipeline | null
@@ -72,6 +79,12 @@ export class FogEngine {
   private lastDetection = 0
   private detectionVersion = 0
 
+  private signReader: SignReader | null = null
+  private readonly signMemory = new SignMemory()
+  private lastSignRead = 0
+  private signVersion = 0
+  private readonly sprite = new Image()
+
   private recorder: MediaRecorder | null = null
   private composite: HTMLCanvasElement | null = null
   private recordingTimer = 0
@@ -94,6 +107,7 @@ export class FogEngine {
     this.stopRecording()
     this.clearSource()
     this.detector?.dispose()
+    this.signReader?.dispose()
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
     window.removeEventListener('resize', this.redraw)
@@ -240,6 +254,7 @@ export class FogEngine {
     this.source = null
     this.lastFrameTime = -1
     this.clearTracks()
+    this.clearSigns()
     if (this.status.source !== 'none') this.update({ source: 'none', fps: null, fog: null })
   }
 
@@ -272,8 +287,10 @@ export class FogEngine {
         this.update({ detector: 'on' })
         this.redraw()
       },
-      result: (detections) => {
+      result: (all) => {
         if (this.detectionVersion !== this.sourceVersion || !this.source) return this.redraw()
+        // The sign reader names stop signs itself.
+        const detections = this.signReader ? all.filter((d) => d.label !== 'Stop sign') : all
         // A photo has no next frame to confirm against, so it is counted twice.
         if (this.status.source === 'photo') {
           this.tracker.reset()
@@ -293,13 +310,70 @@ export class FogEngine {
     this.detector = detector
   }
 
-  private detect(now: number) {
-    if (!this.detector?.idle || !this.pipeline || now - this.lastDetection < DETECT_EVERY_MS) return
+  /** Returns whether a picture was sent, so that signs are read from a different frame. */
+  private detect(now: number): boolean {
+    if (!this.detector?.idle || !this.pipeline || now - this.lastDetection < DETECT_EVERY_MS) return false
     const frame = this.pipeline.detectorFrame(INPUT_SIZE)
-    if (!frame) return
+    if (!frame) return false
     this.lastDetection = now
     this.detectionVersion = this.sourceVersion
     this.detector.detect(frame, this.pipeline.width, this.pipeline.height)
+    return true
+  }
+
+  // ---- Road signs ----
+
+  setSigns(on: boolean) {
+    this.signReader?.dispose()
+    this.signReader = null
+    this.clearSigns()
+    if (!on) return this.update({ signReader: 'off' })
+    if (!this.sprite.src) this.sprite.src = spriteUrl
+    this.update({ signReader: 'loading' })
+    const reader = new SignReader({
+      ready: () => {
+        this.update({ signReader: 'on' })
+        this.redraw()
+      },
+      result: (signs) => {
+        if (this.signVersion !== this.sourceVersion || !this.source) return this.redraw()
+        const photo = this.status.source === 'photo'
+        if (photo) this.signMemory.reset()
+        this.showSigns(this.signMemory.update(signs, this.lastSignRead, photo))
+      },
+      error: (message) => {
+        console.error('Sign reader:', message)
+        reader.dispose()
+        if (this.signReader !== reader) return
+        this.signReader = null
+        this.clearSigns()
+        this.update({ signReader: 'failed' })
+      },
+    })
+    this.signReader = reader
+  }
+
+  private readSigns(now: number) {
+    if (!this.signReader?.idle || !this.pipeline || now - this.lastSignRead < READ_SIGNS_EVERY_MS) return
+    const frame = this.pipeline.signFrame()
+    if (!frame) return
+    this.lastSignRead = now
+    this.signVersion = this.sourceVersion
+    this.signReader.read(frame)
+  }
+
+  private showSigns(signs: ShownSign[]) {
+    const before = this.status.signs
+    if (!signs.length && !before.length) return
+    const same = signs.length === before.length && signs.every((s, i) => s.kind === before[i].kind)
+    if (same) this.status.signs = signs   // Only the boxes moved, which the interface does not show.
+    else this.update({ signs })
+    this.drawOverlay()
+  }
+
+  private clearSigns() {
+    this.signMemory.reset()
+    this.showSigns([])
   }
 
   private showTracks(tracks: Track[]) {
@@ -329,10 +403,11 @@ export class FogEngine {
     const ctx = overlay.getContext('2d')!
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    if (!this.tracks.length) return
+    if (!this.tracks.length && !this.status.signs.length) return
     const p = this.picture()
     ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr)
     drawTracks(ctx, this.tracks, p.w, p.h, 1)
+    drawSignBoxes(ctx, this.status.signs, p.w, p.h, 1)
   }
 
   // ---- Loop ----
@@ -368,8 +443,14 @@ export class FogEngine {
       return
     }
     // A photo is only searched once it has settled, or when detection was just turned on.
-    if (fresh || (this.status.source === 'photo' && this.redraws === 0)) this.detect(now)
-    if (this.redraws > 0 && this.tracks.length) this.drawOverlay()
+    const photo = this.status.source === 'photo' && this.redraws === 0
+    if (photo) {
+      this.detect(now)
+      this.readSigns(now)
+    } else if (fresh && !this.detect(now)) {
+      this.readSigns(now)
+    }
+    if (this.redraws > 0) this.drawOverlay()
     if (this.recorder) this.drawComposite()
 
     if (now - this.framesSince >= 1000) {
@@ -457,7 +538,10 @@ export class FogEngine {
     ctx.fillRect(0, 0, c.width, c.height)
     ctx.translate((c.width - w) / 2, (c.height - h) / 2)
     ctx.drawImage(canvas, 0, 0, w, h)
-    drawTracks(ctx, this.tracks, w, h, Math.max(1, Math.max(w, h) / 900))
+    const scale = Math.max(1, Math.max(w, h) / 900)
+    drawTracks(ctx, this.tracks, w, h, scale)
+    drawSignBoxes(ctx, this.status.signs, w, h, scale)
+    if (this.sprite.complete && this.sprite.naturalWidth) drawSignPanel(ctx, this.sprite, this.status.signs, w, scale)
     return c
   }
 

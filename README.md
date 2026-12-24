@@ -6,7 +6,7 @@ people and animals ahead. Everything runs on the phone. Nothing is uploaded.
 Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-vision) (MIT License).
 
 > **Safety:** For a passenger or a dashboard-mounted phone. The driver should not hold or watch the
-> screen. It only enhances what the camera can already see. The boxes and warnings miss things and
+> screen. It only enhances what the camera can already see. The boxes, signs and warnings miss things and
 > are sometimes wrong. It does not replace fog lights, low speed or a safe following distance.
 
 ## What is new compared with the original
@@ -14,6 +14,7 @@ Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-visi
 | Feature | How it works |
 |---|---|
 | Object detection | YOLOX finds vehicles, people, animals, traffic lights and stop signs. In fog it searches the cleared picture, whatever mode is on screen |
+| Indian road signs | Finds and reads 71 signs from the Indian standard (IRC:67): 14 speed limits, 22 rules and 35 warnings. They stay in a panel at the side of the screen after you pass: 12 seconds, or 60 for a speed limit. Direction boards and signs in other shapes are ignored |
 | Closing warning | Beeps and shows a red banner when an object straight ahead would be reached in under 2.5 seconds. It uses how fast the object grows, so no distance or camera calibration is needed |
 | Fog meter and Auto mode | Estimates how thick the fog is and picks Light fog, Dense fog, Night boost or Off |
 | Pictures and video | Saves what is on screen, boxes included. Recordings stop after 10 minutes and have no sound |
@@ -23,6 +24,13 @@ Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-visi
 | Offline and installable | Works without signal after the live view has been opened once |
 
 The original modes, Compare and Tune are all here. **Off** now shows the untouched camera picture.
+
+## How well signs are read
+
+Checked on 1,500 real street frames from Bengaluru that were not used for training. In single frames
+it named 106 signs, and about 92 were right (counted by eye). Most mistakes were red shop boards read
+as "Stop". The live view does better than single frames, because several looks must agree. Signs that
+are small, dark, tilted or partly hidden are often missed.
 
 ## Run it
 
@@ -63,9 +71,12 @@ allow it. Keep that in mind before adding analytics or an embedded map.
 | `src/engine/engine.ts` | Camera, photos, videos, the frame loop, recording |
 | `src/engine/fog.ts` | Fog meter and Auto mode |
 | `src/engine/detector.ts`, `detector.worker.ts`, `yolox.ts` | Object detection, in the background |
+| `src/engine/signreader.ts`, `signs.worker.ts`, `signnet.ts` | Finds and reads road signs, in the background |
+| `src/engine/signs.ts`, `signs.json` | Which signs exist, and which are shown at the side |
 | `src/engine/tracker.ts` | Follows objects between frames, closing warning |
 | `src/components/` | Home page, live view, Tune panel |
-| `public/models/` | YOLOX-Nano ("Fast", 3.7 MB) and YOLOX-Tiny ("More accurate", 20 MB) |
+| `public/models/` | YOLOX-Nano ("Fast", 3.7 MB) and YOLOX-Tiny ("More accurate", 20 MB), and the two sign networks (2.6 MB) |
+| `training/` | How the sign networks were made. Not needed to run or build the site |
 
 If you change a file in `public/models` but keep its name, raise the version in `public/sw.js`, or
 returning visitors keep the old file.
@@ -73,5 +84,8 @@ returning visitors keep the old file.
 ## Licenses
 
 MIT, see [LICENSE](LICENSE). The YOLOX models are © Megvii Inc., Apache License 2.0, see
-[public/models/LICENSE-YOLOX.txt](public/models/LICENSE-YOLOX.txt). `public/sample-road.jpg` is a
+[public/models/LICENSE-YOLOX.txt](public/models/LICENSE-YOLOX.txt). The sign drawings, also used to train the sign networks,
+are adapted from [Mapillary](https://github.com/mapillary/mapillary_sprite_source), © 2015 mapillary, MIT
+License, see [src/assets/LICENSE-MAPILLARY.txt](src/assets/LICENSE-MAPILLARY.txt).
+`public/sample-road.jpg` is a
 computer-generated scene made for this project.
