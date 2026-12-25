@@ -350,9 +350,7 @@ export class FogEngine {
           const top = this.dashboard ? Math.min(d.y, this.dashboard.top + 0.01) : d.y
           this.dashboard = { top, t: this.lastDetection }
         }
-        const detections = all.filter((d) =>
-          // The sign reader names stop signs itself.
-          !(this.signReader && d.label === 'Stop sign') && !(d.group === 'vehicle' && isOwnCar(d, horizon)))
+        const detections = all.filter((d) => !(d.group === 'vehicle' && isOwnCar(d, horizon)))
         // A photo has no next frame to confirm against, so it is counted twice.
         if (this.status.source === 'photo') {
           this.tracker.reset()

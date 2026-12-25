@@ -24,8 +24,9 @@ export class FittedPicture {
 }
 
 const COLOURS: Record<Group, string> = {
-  person: '#ffffff', vehicle: '#ffc400', animal: '#7fe3ff', sign: '#8df0a4',
+  person: '#ffffff', vehicle: '#ffc400', animal: '#7fe3ff',
 }
+const SIGN = '#8df0a4'
 const DANGER = '#ff4b33'
 const LEAD = '#ff8a1f'
 const LANE = '#4fd8ff'
@@ -71,7 +72,7 @@ export function drawLanes(ctx: CanvasRenderingContext2D, assist: AssistReading |
 /** Draws a box around each sign in view. The side panel names them, so the picture stays uncluttered. */
 export function drawSignBoxes(ctx: CanvasRenderingContext2D, signs: ShownSign[], w: number, h: number, scale: number) {
   for (const s of signs) {
-    if (s.box) drawBox(ctx, s.box, null, COLOURS.sign, false, w, h, scale)
+    if (s.box) drawBox(ctx, s.box, null, SIGN, false, w, h, scale)
   }
 }
 

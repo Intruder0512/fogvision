@@ -15,7 +15,7 @@ Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-visi
 
 | Feature | How it works |
 |---|---|
-| Object detection | YOLOX finds vehicles, people, animals, traffic lights and stop signs. In fog it searches the cleared picture, whatever mode is on screen |
+| Object detection | YOLOX finds vehicles, people and animals. Everything else is ignored on purpose. In fog it searches the cleared picture, whatever mode is on screen |
 | Indian road signs | Finds and reads 71 signs from the Indian standard (IRC:67): 14 speed limits, 22 rules and 35 warnings. They stay in a panel at the side of the screen after you pass: 12 seconds, or 60 for a speed limit. Direction boards and signs in other shapes are ignored |
 | Vehicle in front | Marks the vehicle in your path and shows its rough distance |
 | Too close | Shows the gap in seconds and warns when it stays under 2 seconds, above 20 km/h |

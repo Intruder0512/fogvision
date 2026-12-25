@@ -7,12 +7,14 @@ export const INPUT_STEP = 32
 const STRIDES = [8, 16, 32]
 const VALUES = 85
 
-/** The COCO classes that matter on a road, by index. The rest are ignored. */
+/**
+ * What gets a box, by COCO index: only what a car can hit. The rest is ignored.
+ * Animals share one name, because the network often mixes them up, and it knows no buffalo or goat.
+ */
 const CLASSES: Record<number, [string, Group]> = {
   0: ['Person', 'person'], 1: ['Bicycle', 'vehicle'], 2: ['Car', 'vehicle'], 3: ['Motorcycle', 'vehicle'],
-  5: ['Bus', 'vehicle'], 6: ['Train', 'vehicle'], 7: ['Truck', 'vehicle'], 9: ['Traffic light', 'sign'],
-  11: ['Stop sign', 'sign'], 15: ['Cat', 'animal'], 16: ['Dog', 'animal'], 17: ['Horse', 'animal'],
-  18: ['Sheep', 'animal'], 19: ['Cow', 'animal'], 20: ['Elephant', 'animal'],
+  5: ['Bus', 'vehicle'], 7: ['Truck', 'vehicle'], 15: ['Animal', 'animal'], 16: ['Animal', 'animal'],
+  17: ['Animal', 'animal'], 18: ['Animal', 'animal'], 19: ['Animal', 'animal'], 20: ['Animal', 'animal'],
 }
 
 /** RGBA rows, bottom first, to the planar BGR 0-255 floats that YOLOX expects. */

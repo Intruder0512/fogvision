@@ -12,7 +12,7 @@ export interface Detection extends Box {
   score: number
 }
 
-export type Group = 'person' | 'vehicle' | 'animal' | 'sign'
+export type Group = 'person' | 'vehicle' | 'animal'
 
 export interface Track extends Detection {
   id: number
@@ -144,7 +144,7 @@ export class Tracker {
     const cut = d.y < 0.01 && d.y + d.h > 0.99
     t.contact = cut ? null : timeToContact(t.history)
     const inPath = t.x < 0.62 && t.x + t.w > 0.38
-    const closing = t.contact !== null && t.contact < ALERT_SECONDS && inPath && t.h > 0.12 && t.group !== 'sign'
+    const closing = t.contact !== null && t.contact < ALERT_SECONDS && inPath && t.h > 0.12
     t.closingHits = closing ? t.closingHits + 1 : 0
     t.closingSince = closing ? t.closingSince ?? now : null
     // Seen twice at least, and for a fifth of a second, so one bad box does not raise an alarm.

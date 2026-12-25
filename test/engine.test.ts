@@ -114,6 +114,7 @@ describe('detector input and output', () => {
       raw.set([0.5, 0.5, Math.log(4), Math.log(4), 1], row * 85)
       raw[row * 85 + 5 + cls] = score
     }
+    put(52 * 4 + 4, 9, 0.9)     // A traffic light, which gets no box.
     put(52 * 20 + 20, 2, 0.9)
     put(52 * 20 + 21, 7, 0.6)
     const found = decode(raw, { inputWidth: 416, inputHeight: 256, width: 416, height: 234 }, 0.35)
