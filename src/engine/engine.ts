@@ -1,10 +1,11 @@
 import { SpeedMeter, type SpeedState } from '../speed'
-import { DriveAssist, type AssistOptions, type AssistReading } from './assist'
+import type { Turn } from '../orientation'
+import { DriveAssist, horizonAt, isOwnCar, type AssistOptions, type AssistReading } from './assist'
 import { Detector, type ModelId } from './detector'
 import { chooseMode, type FogReading } from './fog'
 import { LaneFinder } from './lanes'
 import { FogPipeline, type FrameSource } from './pipeline'
-import { INPUT_SIZE } from './yolox'
+import { INPUT_SIZE, INPUT_STEP } from './yolox'
 import { mixParams, PRESETS, type ModeId, type Params, type PresetId } from './presets'
 import { Tracker, type Track } from './tracker'
 import { drawLanes, drawSignBoxes, drawSignPanel, drawTracks, FittedPicture } from './overlay'
@@ -23,6 +24,8 @@ export interface EngineStatus {
   /** The mode that auto has picked. */
   autoMode: PresetId
   detector: DetectorState
+  /** Finished detections in the last second. */
+  detections: number | null
   objects: number
   signReader: DetectorState
   /** Newest first. */
@@ -46,6 +49,8 @@ const AUTO_DELAY_MS = 1500
 const DETECT_EVERY_MS = 100
 const READ_SIGNS_EVERY_MS = 200
 const FIND_LANES_EVERY_MS = 90
+/** How long the dashboard is remembered after it was last seen. */
+const DASHBOARD_MS = 20_000
 const MAX_RECORDING_MS = 10 * 60_000
 
 // Camera controls that TypeScript's own types do not list yet.
@@ -57,7 +62,7 @@ type Extra = { zoom?: { min: number; max: number; step: number }; focusMode?: st
  */
 export class FogEngine {
   status: EngineStatus = {
-    source: 'none', fps: null, fog: null, autoMode: 'dense', detector: 'off', objects: 0, danger: null,
+    source: 'none', fps: null, fog: null, autoMode: 'dense', detector: 'off', detections: null, objects: 0, danger: null,
     signReader: 'off', signs: [], assist: null, speed: null, speedState: 'off', recordingSince: null,
   }
 
@@ -67,6 +72,9 @@ export class FogEngine {
   private objectUrl: string | null = null
   private raf = 0
   private sourceVersion = 0
+  private turn: Turn = 0
+  /** Degrees that the camera looks above the horizon. */
+  private tilt = 0
 
   private mode: ModeId = 'dense'
   private target: Params = PRESETS.dense
@@ -87,11 +95,13 @@ export class FogEngine {
   private tracks: Track[] = []
   private lastDetection = 0
   private detectionVersion = 0
+  private detections = 0
 
   private signReader: SignReader | null = null
   private readonly signMemory = new SignMemory()
   private lastSignRead = 0
   private signVersion = 0
+  private signReadMs = 0
   private readonly sprite = new Image()
 
   private assistOptions: AssistOptions | null = null
@@ -99,6 +109,8 @@ export class FogEngine {
   private readonly laneFinder = new LaneFinder()
   private readonly speedMeter = new SpeedMeter(() => this.update({ speedState: this.speedMeter.state }))
   private lastLanes = 0
+  /** The top of the car's own dashboard or bonnet, when it is in the picture. */
+  private dashboard: { top: number; t: number } | null = null
   private zoom = 1
 
   private recorder: MediaRecorder | null = null
@@ -157,10 +169,28 @@ export class FogEngine {
     this.redraw()
   }
 
+  /** Says how far the source's picture lies on its side. Everything after this sees it upright. */
+  setTurn(turn: Turn) {
+    if (turn === this.turn) return
+    this.turn = turn
+    this.pipeline?.reset()
+    // Answers still on their way belong to the picture as it lay before.
+    this.detectionVersion = this.signVersion = -1
+    this.clearTracks()
+    this.clearSigns()
+    this.clearAssist()
+    this.redraw()
+  }
+
+  /** Not a reason to draw again: it changes all the time. */
+  setTilt(degrees: number) {
+    this.tilt = degrees
+  }
+
   /** The part of the element that the picture covers. */
   picture(): FittedPicture {
-    const r = this.canvas.getBoundingClientRect()
-    return new FittedPicture(r.width, r.height, this.pipeline?.width || 16, this.pipeline?.height || 9, this.fit)
+    // Not getBoundingClientRect(), which swaps the sides when the page is turned.
+    return new FittedPicture(this.canvas.clientWidth, this.canvas.clientHeight, this.pipeline?.width || 16, this.pipeline?.height || 9, this.fit)
   }
 
   /** Asks for a few more frames, so a still photo settles after a change. */
@@ -311,9 +341,18 @@ export class FogEngine {
         this.redraw()
       },
       result: (all) => {
-        if (this.detectionVersion !== this.sourceVersion || !this.source) return this.redraw()
-        // The sign reader names stop signs itself.
-        const detections = this.signReader ? all.filter((d) => d.label !== 'Stop sign') : all
+        this.detections++
+        if (this.detectionVersion !== this.sourceVersion || !this.source || !this.pipeline) return this.redraw()
+        const aspect = this.pipeline.width / this.pipeline.height
+        const horizon = horizonAt(this.status.source === 'camera' ? this.tilt : 0, aspect, this.zoom)
+        for (const d of all) {
+          if (d.group !== 'vehicle' || d.w > 0.85 || !isOwnCar(d, horizon)) continue
+          const top = this.dashboard ? Math.min(d.y, this.dashboard.top + 0.01) : d.y
+          this.dashboard = { top, t: this.lastDetection }
+        }
+        const detections = all.filter((d) =>
+          // The sign reader names stop signs itself.
+          !(this.signReader && d.label === 'Stop sign') && !(d.group === 'vehicle' && isOwnCar(d, horizon)))
         // A photo has no next frame to confirm against, so it is counted twice.
         if (this.status.source === 'photo') {
           this.tracker.reset()
@@ -337,7 +376,7 @@ export class FogEngine {
   /** Returns whether a picture was sent, so that signs are read from a different frame. */
   private detect(now: number): boolean {
     if (!this.detector?.idle || !this.pipeline || now - this.lastDetection < DETECT_EVERY_MS) return false
-    const frame = this.pipeline.detectorFrame(INPUT_SIZE)
+    const frame = this.pipeline.detectorFrame(INPUT_SIZE, INPUT_STEP)
     if (!frame) return false
     this.lastDetection = now
     this.detectionVersion = this.sourceVersion
@@ -368,14 +407,17 @@ export class FogEngine {
     const picture = this.pipeline.laneFrame()
     if (!picture) return
     this.lastLanes = now
+    if (this.dashboard && now - this.dashboard.t > DASHBOARD_MS) this.dashboard = null
+    // Edges of the dashboard look like lines on the road.
+    const floor = this.dashboard ? Math.min(0.95, this.dashboard.top - 0.01) : 0.95
     let lanes = null
     if (photo) {
       // The lane finder wants to see lines hold still for a while, which they do in a photo.
       this.laneFinder.reset()
-      for (let t = 0; t <= 1500; t += 100) lanes = this.laneFinder.update(picture, t)
+      for (let t = 0; t <= 1500; t += 100) lanes = this.laneFinder.update(picture, t, floor)
       this.driveAssist.reset()
     } else {
-      lanes = this.laneFinder.update(picture, now)
+      lanes = this.laneFinder.update(picture, now, floor)
     }
     this.showAssist(this.driveAssist.update({
       tracks: this.tracks, lanes, speed: this.speedMeter.speed, aspect: picture.width / picture.height,
@@ -394,6 +436,7 @@ export class FogEngine {
   }
 
   private clearAssist() {
+    this.dashboard = null
     this.driveAssist.reset()
     this.laneFinder.reset()
     if (this.status.assist) this.update({ assist: null, speed: null })
@@ -415,6 +458,7 @@ export class FogEngine {
         this.redraw()
       },
       result: (signs) => {
+        this.signReadMs = performance.now() - this.lastSignRead
         if (this.signVersion !== this.sourceVersion || !this.source) return this.redraw()
         const photo = this.status.source === 'photo'
         if (photo) this.signMemory.reset()
@@ -433,7 +477,9 @@ export class FogEngine {
   }
 
   private readSigns(now: number) {
-    if (!this.signReader?.idle || !this.pipeline || now - this.lastSignRead < READ_SIGNS_EVERY_MS) return
+    // On a slow phone, signs wait longer, so that vehicles come first.
+    const pause = Math.max(READ_SIGNS_EVERY_MS, this.detector ? 3 * this.signReadMs : 0)
+    if (!this.signReader?.idle || !this.pipeline || now - this.lastSignRead < pause) return
     const frame = this.pipeline.signFrame()
     if (!frame) return
     this.lastSignRead = now
@@ -484,9 +530,10 @@ export class FogEngine {
     ctx.clearRect(0, 0, w, h)
     if (!this.tracks.length && !this.status.signs.length && !this.status.assist?.lanes) return
     const p = this.picture()
+    const tracks = this.tracker.at(this.lastTick)
     ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr)
     drawLanes(ctx, this.status.assist, p.w, p.h, 1)
-    drawTracks(ctx, this.tracks, this.status.assist, p.w, p.h, 1)
+    drawTracks(ctx, tracks, this.status.assist, p.w, p.h, 1)
     drawSignBoxes(ctx, this.status.signs, p.w, p.h, 1)
   }
 
@@ -516,7 +563,7 @@ export class FogEngine {
     try {
       pipeline.render(source, size[0], size[1], {
         params: this.shown, compare: this.compare, split: this.split,
-        lineWidth: 1.5 / Math.max(1, picture.w),
+        lineWidth: 1.5 / Math.max(1, picture.w), turn: this.turn,
       })
     } catch (e) {
       console.error(e)
@@ -532,15 +579,18 @@ export class FogEngine {
       if (!this.detect(now)) this.readSigns(now)
       this.assist(now)
     }
-    if (this.redraws > 0) this.drawOverlay()
+    // The boxes move along with the vehicles between two detections.
+    if (this.redraws > 0 || (fresh && this.tracks.length)) this.drawOverlay()
     if (this.recorder) this.drawComposite()
 
     if (now - this.framesSince >= 1000) {
       const gap = now - this.framesSince
       const fps = this.status.source === 'photo' || gap > 3000 ? null : Math.round((this.frames * 1000) / gap)
+      const detections = fps === null || !this.detector?.ready ? null : Math.round((this.detections * 1000) / gap)
       this.frames = 0
+      this.detections = 0
       this.framesSince = now
-      this.update({ fps, fog: pipeline.fog })
+      this.update({ fps, detections, fog: pipeline.fog })
     } else if (!this.status.fog && pipeline.fog) {
       this.update({ fog: pipeline.fog })
     }
@@ -561,6 +611,7 @@ export class FogEngine {
       h = source.height
     }
     if (!w || !h) return null
+    if (this.turn % 180) [w, h] = [h, w]
     const s = Math.min(1, MAX_SIDE / Math.max(w, h))
     return [Math.max(8, Math.round(w * s)), Math.max(8, Math.round(h * s))]
   }
@@ -622,7 +673,7 @@ export class FogEngine {
     ctx.drawImage(canvas, 0, 0, w, h)
     const scale = Math.max(1, Math.max(w, h) / 900)
     drawLanes(ctx, this.status.assist, w, h, scale)
-    drawTracks(ctx, this.tracks, this.status.assist, w, h, scale)
+    drawTracks(ctx, this.tracker.at(this.lastTick), this.status.assist, w, h, scale)
     drawSignBoxes(ctx, this.status.signs, w, h, scale)
     if (this.sprite.complete && this.sprite.naturalWidth) drawSignPanel(ctx, this.sprite, this.status.signs, w, scale)
     return c
@@ -635,7 +686,7 @@ export class FogEngine {
     if (!pipeline || !source || !size) throw new Error('Nothing to save')
     // The canvas can be read only right after drawing.
     pipeline.render(source, size[0], size[1], {
-      params: this.shown, compare: this.compare, split: this.split, lineWidth: 1 / size[0],
+      params: this.shown, compare: this.compare, split: this.split, lineWidth: 1 / size[0], turn: this.turn,
     })
     const c = this.recorder ? this.composite! : this.drawComposite()
     return new Promise((resolve, reject) =>

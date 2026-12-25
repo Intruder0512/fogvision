@@ -78,6 +78,4 @@ export function keepAwake(): () => void {
 export async function toggleFullscreen() {
   if (document.fullscreenElement) return document.exitFullscreen()
   await document.documentElement.requestFullscreen()
-  const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
-  await orientation.lock?.('landscape').catch(() => {})
 }

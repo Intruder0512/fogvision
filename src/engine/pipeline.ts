@@ -11,6 +11,7 @@ import meanFrag from './shaders/stats_mean.frag?raw'
 import devFrag from './shaders/stats_dev.frag?raw'
 import blurFrag from './shaders/blur.frag?raw'
 import dehazeFrag from './shaders/dehaze.frag?raw'
+import turnFrag from './shaders/turn.frag?raw'
 import copyFrag from './shaders/copy.frag?raw'
 import tensorFrag from './shaders/structure_tensor.frag?raw'
 import bilateralFrag from './shaders/bilateral.frag?raw'
@@ -20,10 +21,13 @@ import toonFrag from './shaders/toon.frag?raw'
 import { isNeutral, PRESETS, type Params } from './presets'
 import { measureFog, type FogReading } from './fog'
 import type { GreyPicture } from './lanes'
+import type { Turn } from '../orientation'
 
 export type FrameSource = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
 
 export interface FrameOptions {
+  /** How far the picture lies on its side: its true "up" points this many degrees clockwise of its top. */
+  turn: Turn
   params: Params
   compare: boolean
   split: number
@@ -40,15 +44,23 @@ export interface SignFrame {
   cleared: boolean
 }
 
-/** Where the picture sits inside the square detector input, in detector pixels. */
+/** The detector's input: the picture at the top left, padded to sizes that the network accepts. */
 export interface DetectorFrame {
   pixels: Uint8Array<ArrayBuffer>
+  width: number
+  height: number
+  /** Detector pixels per picture pixel. */
   scale: number
 }
 
 const DEHAZE_KEYS = ['omega', 'cgain', 'flat', 'expo', 'gam', 'dn', 'edge', 'mono', 'sat'] as const
 const STATS_EVERY = 6
 const LANE_SIDE = 480
+
+/** Where the upright picture's right and up lie in a picture turned this far. */
+const AXES: Record<Exclude<Turn, 0>, [[number, number], [number, number]]> = {
+  90: [[0, -1], [1, 0]], 180: [[-1, 0], [0, -1]], 270: [[0, 1], [-1, 0]],
+}
 
 interface Target {
   tex: WebGLTexture
@@ -135,10 +147,15 @@ export class FogPipeline {
   private readonly gl: WebGLRenderingContext
   private readonly programs
   private readonly frameTex: WebGLTexture
+  /** The frame the right way up. */
+  private picture: WebGLTexture
+  private turned: Target | null = null
   private b: Buffers | null = null
   private half: HalfBuffers | null = null
   private detector: Target | null = null
   private lane: Target | null = null
+  /** Whether `full` holds the cleared picture of this frame. */
+  private cleared = false
   private statPixels = new Uint8Array(0)
   private resetHistory = true
   private airlight = -1
@@ -154,7 +171,7 @@ export class FogPipeline {
     const toon = (f: string) => new Program(gl, head + toonHead + f)
     this.programs = {
       acc: plain(accumulateFrag), mean: plain(meanFrag), dev: plain(devFrag), blur: plain(blurFrag),
-      dehaze: plain(dehazeFrag), copy: plain(copyFrag), tensor: plain(tensorFrag),
+      dehaze: plain(dehazeFrag), copy: plain(copyFrag), turn: plain(turnFrag), tensor: plain(tensorFrag),
       bilateral: toon(bilateralFrag), dog: toon(dogFrag), flow: toon(flowFrag), toon: plain(toonFrag),
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
@@ -164,6 +181,7 @@ export class FogPipeline {
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.BLEND)
     this.frameTex = this.newTexture()
+    this.picture = this.frameTex
   }
 
   /** Frees the GPU memory. The canvas cannot be used for another pipeline afterwards. */
@@ -212,8 +230,8 @@ export class FogPipeline {
     this.free(this.b)
     this.free(this.half)
     this.half = null
-    if (this.lane) this.free([this.lane])
-    this.lane = null
+    this.free([this.lane, this.detector, this.turned].filter((t) => t !== null))
+    this.lane = this.detector = this.turned = null
     this.width = this.canvas.width = w
     this.height = this.canvas.height = h
     const sw = Math.ceil(w / 8)
@@ -252,7 +270,7 @@ export class FogPipeline {
     }
   }
 
-  /** Uploads a frame, filters it and draws it to the canvas. */
+  /** Uploads a frame, filters it and draws it to the canvas. `w` and `h` are the upright size. */
   render(source: FrameSource, w: number, h: number, o: FrameOptions) {
     const { gl, programs } = this
     this.resize(w, h)
@@ -263,9 +281,18 @@ export class FogPipeline {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    this.cleared = false
+    this.picture = this.frameTex
+    if (o.turn) {
+      const [x, y] = AXES[o.turn]
+      this.turned ??= this.newTarget(w, h)
+      programs.turn.use().texture('uSrc', 0, this.frameTex).set('uX', ...x).set('uY', ...y)
+      this.draw(this.turned)
+      this.picture = this.turned.tex
+    }
 
     // Average out sensor noise over several frames.
-    programs.acc.use().texture('uFrame', 0, this.frameTex).texture('uPrev', 1, b.accA.tex)
+    programs.acc.use().texture('uFrame', 0, this.picture).texture('uPrev', 1, b.accA.tex)
       .set('uK', this.resetHistory ? 1 : 1 - o.params.nr)
     this.draw(b.accB)
     ;[b.accA, b.accB] = [b.accB, b.accA]
@@ -283,7 +310,7 @@ export class FogPipeline {
     this.frameNo++
 
     if (isNeutral(o.params)) {
-      programs.copy.use().texture('uSrc', 0, this.frameTex)
+      programs.copy.use().texture('uSrc', 0, this.picture)
       this.draw(null)
     } else if (o.params.toon > 0.5) {
       this.dehaze({ ...o.params, edge: 0 }, null, b.full)
@@ -296,7 +323,7 @@ export class FogPipeline {
   private dehaze(params: Params, compare: FrameOptions | null, target: Target | null) {
     const b = this.b!
     const p = this.programs.dehaze.use()
-      .texture('uAcc', 0, b.accA.tex).texture('uRaw', 1, this.frameTex)
+      .texture('uAcc', 0, b.accA.tex).texture('uRaw', 1, this.picture)
       .texture('uMean', 2, b.mean.tex).texture('uDev', 3, b.dev.tex)
       .set('uTs', 1 / this.width, 1 / this.height).set('uA', this.airlight)
     for (const key of DEHAZE_KEYS) p.set(`p_${key}`, params[key])
@@ -331,7 +358,7 @@ export class FogPipeline {
     programs.flow.use().texture('uSrc', 0, h.e1.tex).texture('uST', 1, h.st.tex).set('uTs', tx, ty)
     this.draw(h.e2)
     const t = programs.toon.use().texture('uBase', 0, h.a.tex).texture('uEdge', 1, h.e2.tex)
-      .texture('uRaw', 2, this.frameTex)
+      .texture('uRaw', 2, this.picture)
       .set('p_levels', Math.max(2, Math.round(params.levels)))
       .set('p_ink', params.ink).set('p_edge', params.edge).set('p_mono', params.mono)
     this.setCompare(t, o)
@@ -355,7 +382,8 @@ export class FogPipeline {
    */
   private searchable(): Target {
     if ((this.fog?.density ?? 0) <= 0.15) return this.b!.accA
-    this.dehaze({ ...PRESETS.dense, sat: 1 }, null, this.b!.full)
+    if (!this.cleared) this.dehaze({ ...PRESETS.dense, sat: 1 }, null, this.b!.full)
+    this.cleared = true
     return this.b!.full
   }
 
@@ -391,8 +419,8 @@ export class FogPipeline {
     return { data, width: w, height: h }
   }
 
-  /** The picture as `size` x `size`, aligned to the top left, with grey padding. */
-  detectorFrame(size: number): DetectorFrame | null {
+  /** The picture with its long side `size` pixels, and grey padding to a multiple of `step`. */
+  detectorFrame(size: number, step: number): DetectorFrame | null {
     if (!this.b || this.airlight < 0) return null
     const { gl, programs } = this
     const source = this.searchable().tex
@@ -401,19 +429,21 @@ export class FogPipeline {
     programs.copy.use().texture('uSrc', 0, source)
     this.draw(half.a)
 
-    this.detector ??= this.newTarget(size, size)
     const scale = size / Math.max(this.width, this.height)
     const w = Math.round(this.width * scale)
     const h = Math.round(this.height * scale)
+    const width = Math.ceil(w / step) * step
+    const height = Math.ceil(h / step) * step
+    this.detector ??= this.newTarget(width, height)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.detector.fbo)
     gl.clearColor(114 / 255, 114 / 255, 114 / 255, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
     // Rows come back bottom first; the worker flips them.
-    gl.viewport(0, size - h, w, h)
+    gl.viewport(0, height - h, w, h)
     programs.copy.texture('uSrc', 0, half.a.tex)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    const pixels = new Uint8Array(size * size * 4)
-    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    return { pixels, scale }
+    const pixels = new Uint8Array(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    return { pixels, width, height, scale }
   }
 }

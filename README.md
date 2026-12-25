@@ -101,6 +101,7 @@ allow it. Keep that in mind before adding analytics or an embedded map.
 | `src/engine/signs.ts`, `signs.json` | Which signs exist, and which are shown at the side |
 | `src/engine/assist.ts` | Vehicle in front, distance and driver warnings |
 | `src/engine/lanes.ts` | Finds the lane lines, without a neural network |
+| `src/orientation.ts` | Turns the page and the picture when the phone lies sideways with its screen locked |
 | `src/speed.ts` | Speed from the phone's location |
 | `src/engine/tracker.ts` | Follows objects between frames, closing warning |
 | `src/components/` | Home page, live view, Tune panel |
@@ -113,7 +114,7 @@ returning visitors keep the old file.
 ## Licenses
 
 MIT, see [LICENSE](LICENSE). The YOLOX models are © Megvii Inc., Apache License 2.0, see
-[public/models/LICENSE-YOLOX.txt](public/models/LICENSE-YOLOX.txt). The sign drawings, also used to train the sign networks,
+[public/models/LICENSE-YOLOX.txt](public/models/LICENSE-YOLOX.txt); their input size was made variable. The sign drawings, also used to train the sign networks,
 are adapted from [Mapillary](https://github.com/mapillary/mapillary_sprite_source), © 2015 mapillary, MIT
 License, see [src/assets/LICENSE-MAPILLARY.txt](src/assets/LICENSE-MAPILLARY.txt).
 `public/sample-road.jpg` is a

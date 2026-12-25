@@ -2,18 +2,19 @@ import runtimeMjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url'
 import runtimeWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import type { DetectorFrame } from './pipeline'
 import type { Detection } from './tracker'
+import type { InputSizes } from './yolox'
 
 export type ModelId = 'fast' | 'accurate'
 
 export type ToWorker =
   | { type: 'load'; model: string; runtime: { mjs: string; wasm: string } }
-  | { type: 'detect'; id: number; pixels: Uint8Array<ArrayBuffer>; width: number; height: number; minScore: number }
+  | { type: 'detect'; id: number; pixels: Uint8Array<ArrayBuffer>; minScore: number } & InputSizes
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'result'; id: number; detections: Detection[]; ms: number }
   | { type: 'error'; message: string }
 
-const FILES: Record<ModelId, string> = { fast: 'yolox_nano.onnx', accurate: 'yolox_tiny.onnx' }
+const FILES: Record<ModelId, string> = { fast: 'yolox_nano_any.onnx', accurate: 'yolox_tiny_any.onnx' }
 const MIN_SCORE = 0.35
 
 /** Runs the object detector in a worker, one picture at a time, so the live view never waits. */
@@ -58,7 +59,7 @@ export class Detector {
     this.busy = true
     this.send({
       type: 'detect', id: ++this.id, pixels: frame.pixels, minScore: MIN_SCORE,
-      width: width * frame.scale, height: height * frame.scale,
+      inputWidth: frame.width, inputHeight: frame.height, width: width * frame.scale, height: height * frame.scale,
     }, [frame.pixels.buffer])
     return this.id
   }

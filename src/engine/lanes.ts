@@ -78,11 +78,12 @@ export class LaneFinder {
     this.seed = 1
   }
 
-  update(p: GreyPicture, now: number): Lanes | null {
+  /** `floor` is how far down the road is visible, as a fraction of the height. The dashboard is below it. */
+  update(p: GreyPicture, now: number, floor = 0.95): Lanes | null {
     const horizon = this.vanishing?.y ?? p.height * 0.48
     this.recent = this.recent.filter((r) => now - r.t <= REMEMBER_MS && r.t <= now)
-    this.recent.push({ t: now, points: stripePoints(p, horizon) })
-    const lines = this.findLines(p, horizon)
+    this.recent.push({ t: now, points: stripePoints(p, horizon, floor) })
+    const lines = this.findLines(p, horizon, floor)
     this.place(p, lines)
     if (!this.vanishing || this.agreed < 3) return null
     this.follow(lines, now)
@@ -100,10 +101,10 @@ export class LaneFinder {
   }
 
   /** Tries lines through random pairs of points and keeps those that most rows agree with. */
-  private findLines(p: GreyPicture, horizon: number): Line[] {
+  private findLines(p: GreyPicture, horizon: number, floor: number): Line[] {
     let points = this.recent.flatMap((r) => r.points)
     const found: Line[] = []
-    const bottom = p.height * 0.95
+    const bottom = p.height * floor
     const rows = Math.max(1, (bottom - horizon) / 2)
     const v = this.agreed >= 3 ? this.vanishing : null
     const seen = new Uint8Array(p.height)
@@ -255,11 +256,11 @@ function refine(line: Line, points: Point[], horizon: number): Line {
 }
 
 /** Points that are brighter than the road on both sides, at the width a painted line has there. */
-export function stripePoints(p: GreyPicture, horizon: number): Point[] {
+export function stripePoints(p: GreyPicture, horizon: number, floor = 0.95): Point[] {
   const { data, width, height } = p
   const points: Point[] = []
   const edge = new Float32Array(width)
-  for (let y = Math.ceil(horizon + height * 0.05); y < height * 0.95; y += 2) {
+  for (let y = Math.ceil(horizon + height * 0.05); y < height * floor; y += 2) {
     const stripe = (STRIPE_METRES / CAMERA_METRES) * (y - horizon)
     const d = Math.max(2, Math.round(1.3 * stripe + 1))
     const row = y * width

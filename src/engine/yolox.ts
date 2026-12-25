@@ -1,7 +1,9 @@
 import type { Box, Detection, Group } from './tracker'
 import { iou } from './tracker'
 
+/** The long side of the input. Both sides must be a multiple of `INPUT_STEP`. */
 export const INPUT_SIZE = 416
+export const INPUT_STEP = 32
 const STRIDES = [8, 16, 32]
 const VALUES = 85
 
@@ -14,14 +16,14 @@ const CLASSES: Record<number, [string, Group]> = {
 }
 
 /** RGBA rows, bottom first, to the planar BGR 0-255 floats that YOLOX expects. */
-export function toInput(rgba: Uint8Array): Float32Array<ArrayBuffer> {
-  const n = INPUT_SIZE
-  const out = new Float32Array(3 * n * n)
-  for (let y = 0, o = 0; y < n; y++) {
-    for (let x = 0, i = (n - 1 - y) * n * 4; x < n; x++, o++, i += 4) {
+export function toInput(rgba: Uint8Array, width: number, height: number): Float32Array<ArrayBuffer> {
+  const n = width * height
+  const out = new Float32Array(3 * n)
+  for (let y = 0, o = 0; y < height; y++) {
+    for (let x = 0, i = (height - 1 - y) * width * 4; x < width; x++, o++, i += 4) {
       out[o] = rgba[i + 2]
-      out[o + n * n] = rgba[i + 1]
-      out[o + 2 * n * n] = rgba[i]
+      out[o + n] = rgba[i + 1]
+      out[o + 2 * n] = rgba[i]
     }
   }
   return out
@@ -34,14 +36,21 @@ function nested(a: Box, b: Box): boolean {
   return w > 0 && h > 0 && w * h > 0.9 * Math.min(a.w * a.h, b.w * b.h)
 }
 
-/** Turns raw network output into boxes. `width` and `height` are the picture's size in input pixels. */
-export function decode(raw: Float32Array, width: number, height: number, minScore: number): Detection[] {
+/** Sizes in input pixels: the whole input, and the picture inside it. */
+export interface InputSizes {
+  inputWidth: number
+  inputHeight: number
+  width: number
+  height: number
+}
+
+/** Turns raw network output into boxes. */
+export function decode(raw: Float32Array, { inputWidth, inputHeight, width, height }: InputSizes, minScore: number): Detection[] {
   const found: Detection[] = []
   let row = 0
   for (const stride of STRIDES) {
-    const cells = INPUT_SIZE / stride
-    for (let gy = 0; gy < cells; gy++) {
-      for (let gx = 0; gx < cells; gx++, row++) {
+    for (let gy = 0; gy < inputHeight / stride; gy++) {
+      for (let gx = 0; gx < inputWidth / stride; gx++, row++) {
         const i = row * VALUES
         const object = raw[i + 4]
         if (object < minScore) continue

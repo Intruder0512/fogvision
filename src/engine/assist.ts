@@ -3,7 +3,7 @@
  * from that. Everything here is an estimate from one camera.
  */
 import type { Lanes } from './lanes'
-import type { Track } from './tracker'
+import type { Box, Track } from './tracker'
 
 export interface AssistOptions {
   drift: boolean
@@ -72,6 +72,20 @@ export function estimateDistance(t: Track, aspect: number, zoom: number): number
   return (focal * size.width) / w
 }
 
+/** Where the horizon is in the picture, from the camera's tilt. */
+export function horizonAt(tilt: number, aspect: number, zoom: number): number {
+  return 0.5 + Math.tan((tilt * Math.PI) / 180) * FOCAL * zoom * Math.max(aspect, 1)
+}
+
+/**
+ * True for the car's own bonnet, dashboard or instruments, which the detector often calls a car.
+ * Every vehicle on the road is about as tall as the camera or taller, so its top reaches the horizon.
+ */
+export function isOwnCar(b: Box, horizon: number): boolean {
+  if (b.y + b.h < 0.97) return false
+  return b.y > horizon + 0.12 || (b.w > 0.85 && b.y > 0.3)
+}
+
 /** "3 m" up close, then in steps of 5, because the estimate is no better than that. */
 export function roundDistance(metres: number): string {
   if (metres > 60) return 'over 60 m'
@@ -126,8 +140,7 @@ export class DriveAssist {
     for (const t of i.tracks) {
       if (t.group !== 'vehicle') continue
       const raw = estimateDistance(t, i.aspect, i.zoom)
-      // A huge box along the bottom is the car's own bonnet or dashboard.
-      if (raw === null || (t.w > 0.85 && t.y + t.h > 0.97)) continue
+      if (raw === null) continue
       present.add(t.id)
       const old = this.distances.get(t.id)
       const k = old ? 1 - Math.exp(-(i.now - old.t) / 350) : 1

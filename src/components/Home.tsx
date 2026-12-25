@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { unlockSound } from '../browser'
+import { allowOrientation } from '../orientation'
 import type { Opening } from '../App'
 import { FilePicker } from './FilePicker'
 import { HeroDemo } from './HeroDemo'
@@ -46,6 +47,7 @@ export function Home({ onOpen }: { onOpen: (what: Opening) => void }) {
 
   const open = (what: Opening) => {
     unlockSound()
+    allowOrientation()
     onOpen(what)
   }
 

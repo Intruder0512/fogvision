@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import * as ort from 'onnxruntime-web/wasm'
-import { decode, INPUT_SIZE, toInput } from './yolox'
+import { decode, toInput } from './yolox'
 import type { FromWorker, ToWorker } from './detector'
 
 const post = (message: FromWorker) => self.postMessage(message)
@@ -17,10 +17,11 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       post({ type: 'ready' })
     } else if (session) {
       const started = performance.now()
-      const input = new ort.Tensor('float32', toInput(data.pixels), [1, 3, INPUT_SIZE, INPUT_SIZE])
+      const input = new ort.Tensor('float32', toInput(data.pixels, data.inputWidth, data.inputHeight),
+        [1, 3, data.inputHeight, data.inputWidth])
       const result = await session.run({ images: input })
       const raw = result.output.data as Float32Array
-      const detections = decode(raw, data.width, data.height, data.minScore)
+      const detections = decode(raw, data, data.minScore)
       post({ type: 'result', id: data.id, detections, ms: performance.now() - started })
     }
   } catch (e) {

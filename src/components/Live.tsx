@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, CarFront, Camera, Circle, Columns2, FolderOpen, Maximize, ScanSearch, SignpostBig, SlidersHorizontal, Square, Volume2, VolumeX,
+  ArrowLeft, CarFront, Camera, Circle, Columns2, FolderOpen, Maximize, RotateCwSquare, ScanSearch, SignpostBig, SlidersHorizontal, Square, Volume2, VolumeX,
   type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
@@ -9,6 +9,7 @@ import { roundDistance, type Lead } from '../engine/assist'
 import { FogEngine, type CameraFeatures, type EngineStatus } from '../engine/engine'
 import { fogLabel } from '../engine/fog'
 import { PRESETS, type ModeId } from '../engine/presets'
+import { allowOrientation, watchOrientation, type Turn } from '../orientation'
 import { loadSettings, saveSettings, type Settings } from '../settings'
 import { SIGN_KINDS, type ShownSign } from '../engine/signs'
 import { FilePicker } from './FilePicker'
@@ -52,6 +53,10 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   const [zoom, setZoom] = useState(1)
   const [farFocus, setFarFocus] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  /** How the phone lies compared with the page. */
+  const [held, setHeld] = useState<Turn>(0)
+  /** Added with the Rotate button: for phones without a motion sensor, and for files. */
+  const [extra, setExtra] = useState<Turn>(0)
 
   const change = useCallback((part: Partial<Settings>) => setSettings((s) => ({ ...s, ...part })), [])
   useEffect(() => saveSettings(settings), [settings])
@@ -66,6 +71,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
       setCamera(features)
       setZoom(features.zoom ? Math.max(1, features.zoom.min) : 1)
       setFarFocus(false)
+      setExtra(0)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
       setMessage(cameraError(error))
@@ -79,6 +85,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
     try {
       await e.openFile(file)
       setCamera(null)
+      setExtra(0)
     } catch {
       setMessage('That file could not be opened. Try a JPEG or PNG photo, or an MP4 video.')
     }
@@ -125,6 +132,30 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   }, [engine, settings.assist, settings.assistOptions])
 
   const showing = status !== null && status.source !== 'none'
+  const live = status?.source === 'camera'
+
+  // ---- Which way up ----
+
+  useEffect(() => {
+    if (!engine || !live) return
+    const stop = watchOrientation((turn) => {
+      setHeld(turn)
+      setExtra(0)
+    }, (degrees) => engine.setTilt(degrees))
+    return () => {
+      stop()
+      setHeld(0)
+      engine.setTilt(0)
+    }
+  }, [engine, live])
+
+  const pictureTurn = (((live ? held : 0) + extra) % 360) as Turn
+  // The buttons turn with the camera. A file is only turned itself, as the phone is held normally then.
+  const pageTurn = live ? pictureTurn : 0
+  useEffect(() => engine?.setTurn(pictureTurn), [engine, pictureTurn])
+  // The stage has a new shape, so the boxes on it must be drawn again.
+  useEffect(() => engine?.redraw(), [engine, pageTurn])
+
   useEffect(() => (showing ? keepAwake() : undefined), [showing])
 
   const danger = status?.danger ?? null
@@ -164,7 +195,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
   const pointer = (ev: PointerEvent<HTMLDivElement>) => {
     if (!engine || !showing) return
-    const x = ev.clientX - ev.currentTarget.getBoundingClientRect().left
+    const x = across(ev, pageTurn)
     const picture = engine.picture()
     if (ev.type === 'pointerdown') {
       const dragging = compare && Math.abs(x - (picture.x + settings.split * picture.w)) < 44
@@ -221,7 +252,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   const visible = controls || tuning
 
   return (
-    <div className={`live${danger ? ' is-danger' : ''}`}>
+    <div className={`live turn-${pageTurn}${danger ? ' is-danger' : ''}`}>
       <div
         className="stage" ref={host}
         onPointerDown={pointer} onPointerMove={pointer} onPointerUp={pointer} onPointerCancel={pointer}
@@ -238,6 +269,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
                   className="button primary"
                   onClick={() => {
                     unlockSound()
+                    allowOrientation()
                     if (engine) void startCamera(engine)
                   }}
                 >
@@ -309,8 +341,25 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
               <FolderOpen aria-hidden="true" />Open
             </FilePicker>
             {status.source !== 'camera' && (
-              <Tool icon={Camera} onClick={() => engine && void startCamera(engine)}>Camera</Tool>
+              <Tool
+                icon={Camera}
+                onClick={() => {
+                  allowOrientation()
+                  if (engine) void startCamera(engine)
+                }}
+              >
+                Camera
+              </Tool>
             )}
+            <Tool
+              icon={RotateCwSquare}
+              onClick={() => {
+                allowOrientation()
+                setExtra((t) => ((t + 90) % 360) as Turn)
+              }}
+            >
+              Rotate
+            </Tool>
             {document.fullscreenEnabled && (
               <Tool icon={Maximize} onClick={() => void toggleFullscreen()}>Full screen</Tool>
             )}
@@ -345,6 +394,17 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
       )}
     </div>
   )
+}
+
+/** Pixels from the left side of the picture area, as the person sees it. */
+function across(ev: PointerEvent<HTMLDivElement>, turn: Turn): number {
+  const r = ev.currentTarget.getBoundingClientRect()
+  switch (turn) {
+    case 90: return ev.clientY - r.top
+    case 180: return r.right - ev.clientX
+    case 270: return r.bottom - ev.clientY
+    default: return ev.clientX - r.left
+  }
 }
 
 function Tool({ icon: Icon, on, onClick, children }: {
@@ -382,6 +442,7 @@ function Readings({ status, settings }: { status: EngineStatus; settings: Settin
       {status.speedState === 'waiting' && <span>Finding speed…</span>}
       {status.speedState === 'blocked' && <span>Allow location to see speed</span>}
       {status.fps !== null && <span className="fps">{status.fps} fps</span>}
+      {status.detections !== null && <span className="fps">Detection {status.detections}/s</span>}
     </div>
   )
 }

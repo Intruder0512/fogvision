@@ -1,6 +1,6 @@
 // Makes the site work offline. Pages come from the network first, so updates show at once.
 // Built files, the detector and the models never change under the same name, so the saved copy wins.
-const CACHE = 'fogvision-v1'
+const CACHE = 'fogvision-v2'
 
 self.addEventListener('install', () => self.skipWaiting())
 

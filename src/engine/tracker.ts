@@ -23,6 +23,10 @@ export interface Track extends Detection {
 }
 
 interface State extends Track {
+  /** When the box was last right. */
+  at: number
+  /** Change of the box each second. */
+  speed: Box
   hits: number
   misses: number
   /** When the object started closing in, if it is. */
@@ -32,6 +36,11 @@ interface State extends Track {
   history: { t: number; h: number }[]
 }
 
+/** One look is enough when the detector is this sure. Otherwise the object must be seen twice. */
+const SURE = 0.6
+/** How far ahead of the last detection a box may be moved. */
+const MAX_AHEAD_MS = 500
+const SIDES = ['x', 'y', 'w', 'h'] as const
 const MATCH_IOU = 0.25
 const MAX_MISSES = 3
 /** How far back growth is measured. Slow phones detect less often, so they get a longer window. */
@@ -50,6 +59,9 @@ export function iou(a: Box, b: Box): number {
 /**
  * Follows objects between detector runs, which steadies the boxes and removes one-off mistakes.
  *
+ * Detection takes a moment, and the road moves on meanwhile. So each box also has a speed, and `at`
+ * gives the boxes where the objects should be by now.
+ *
  * It also spots objects that are closing in. No distance is needed for that: if an object's
  * height grows by a fraction r each second, contact is about 1/r seconds away, whatever its size
  * or the camera's zoom.
@@ -62,11 +74,17 @@ export class Tracker {
     this.tracks = []
   }
 
+  /** The objects moved to where they should be at `now`. */
+  at(now: number): Track[] {
+    return this.tracks.filter(shown).map((t) => ({ ...bare(t), ...ahead(t, now) }))
+  }
+
   update(detections: Detection[], now: number): Track[] {
+    const expected = new Map(this.tracks.map((t) => [t, ahead(t, now)]))
     const pairs: { t: State; d: Detection; score: number }[] = []
     for (const t of this.tracks) {
       for (const d of detections) {
-        const score = t.group === d.group ? iou(t, d) : 0
+        const score = t.group === d.group ? Math.max(iou(expected.get(t)!, d), iou(t, d)) : 0
         if (score > MATCH_IOU) pairs.push({ t, d, score })
       }
     }
@@ -82,6 +100,8 @@ export class Tracker {
     for (const t of this.tracks) {
       if (usedTracks.has(t)) continue
       t.misses++
+      Object.assign(t, expected.get(t), { at: now })
+      for (const s of SIDES) t.speed[s] *= 0.6
       t.danger = false
       t.closingHits = 0
       t.closingSince = null
@@ -91,19 +111,26 @@ export class Tracker {
       if (usedDetections.has(d)) continue
       this.tracks.push({
         ...d, id: this.nextId++, contact: null, danger: false, hits: 1, misses: 0, closingHits: 0, closingSince: null,
-        history: [{ t: now, h: d.h }],
+        at: now, speed: { x: 0, y: 0, w: 0, h: 0 }, history: [{ t: now, h: d.h }],
       })
     }
-    return this.tracks.filter((t) => t.hits >= 2)
-      .map(({ hits: _h, misses: _m, closingHits: _c, closingSince: _s, history: _i, ...track }) => track)
+    return this.tracks.filter(shown).map(bare)
   }
 
   private follow(t: State, d: Detection, now: number) {
-    const k = 0.6
-    t.x += (d.x - t.x) * k
-    t.y += (d.y - t.y) * k
-    t.w += (d.w - t.w) * k
-    t.h += (d.h - t.h) * k
+    const seconds = (now - t.at) / 1000
+    let expected = ahead(t, now)
+    // A jump: more likely another object than a sudden move, so no speed is taken from it.
+    if (t.hits > 1 && iou(expected, d) < 0.4) {
+      expected = d
+      t.speed = { x: 0, y: 0, w: 0, h: 0 }
+    }
+    for (const s of SIDES) {
+      const off = d[s] - expected[s]
+      t[s] = expected[s] + off * 0.65
+      if (seconds > 0.02) t.speed[s] += (off / seconds) * (t.hits === 1 ? 0.6 : 0.25)
+    }
+    t.at = now
     // Keep the first name unless the new one is clearly better, so "car" and "truck" don't flicker.
     if (d.label === t.label) t.score = d.score
     else if (d.score > t.score + 0.1) Object.assign(t, { label: d.label, score: d.score })
@@ -122,6 +149,22 @@ export class Tracker {
     t.closingSince = closing ? t.closingSince ?? now : null
     // Seen twice at least, and for a fifth of a second, so one bad box does not raise an alarm.
     t.danger = t.closingHits >= 2 && now - t.closingSince! >= 200
+  }
+}
+
+const shown = (t: State) => t.hits >= 2 || t.score >= SURE
+
+function bare({
+  hits: _h, misses: _m, closingHits: _c, closingSince: _s, history: _i, at: _a, speed: _v, ...track
+}: State): Track {
+  return track
+}
+
+function ahead(t: State, now: number): Box {
+  const s = Math.max(0, Math.min(MAX_AHEAD_MS, now - t.at)) / 1000
+  const { speed } = t
+  return {
+    x: t.x + speed.x * s, y: t.y + speed.y * s, w: Math.max(0.005, t.w + speed.w * s), h: Math.max(0.005, t.h + speed.h * s),
   }
 }
 

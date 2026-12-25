@@ -154,7 +154,26 @@ main p + p, main p + .button { margin-top: 1rem; }
 
 .live {
   position: fixed; inset: 0; background: #000; color: var(--paint); overflow: hidden; user-select: none;
-  -webkit-user-select: none; font-size: 1rem;
+  -webkit-user-select: none; font-size: 1rem; container: live / size;
+  --safe-t: env(safe-area-inset-top); --safe-r: env(safe-area-inset-right);
+  --safe-b: env(safe-area-inset-bottom); --safe-l: env(safe-area-inset-left);
+}
+/* The phone lies on its side but its screen is locked upright, so the page turns itself. */
+.live.turn-90, .live.turn-270 { inset: 50% auto auto 50%; width: 100vh; width: 100dvh; height: 100vw; height: 100dvw; }
+.live.turn-90 {
+  transform: translate(-50%, -50%) rotate(90deg);
+  --safe-t: env(safe-area-inset-right); --safe-r: env(safe-area-inset-bottom);
+  --safe-b: env(safe-area-inset-left); --safe-l: env(safe-area-inset-top);
+}
+.live.turn-180 {
+  transform: rotate(180deg);
+  --safe-t: env(safe-area-inset-bottom); --safe-r: env(safe-area-inset-left);
+  --safe-b: env(safe-area-inset-top); --safe-l: env(safe-area-inset-right);
+}
+.live.turn-270 {
+  transform: translate(-50%, -50%) rotate(270deg);
+  --safe-t: env(safe-area-inset-left); --safe-r: env(safe-area-inset-top);
+  --safe-b: env(safe-area-inset-right); --safe-l: env(safe-area-inset-bottom);
 }
 .live :focus-visible, .live label:focus-within:has(:focus-visible) { outline-color: var(--paint); }
 .stage { position: absolute; inset: 0; touch-action: none; }
@@ -171,15 +190,15 @@ main p + p, main p + .button { margin-top: 1rem; }
 
 .bar {
   position: absolute; left: 0; right: 0; z-index: 1; transition: opacity .15s;
-  padding-left: max(.5rem, env(safe-area-inset-left)); padding-right: max(.5rem, env(safe-area-inset-right));
+  padding-left: max(.5rem, var(--safe-l)); padding-right: max(.5rem, var(--safe-r));
 }
 .bar.is-hidden { opacity: 0; visibility: hidden; }
 .bar.top {
-  top: 0; display: flex; align-items: center; gap: .75rem; padding-top: max(.5rem, env(safe-area-inset-top));
+  top: 0; display: flex; align-items: center; gap: .75rem; padding-top: max(.5rem, var(--safe-t));
   pointer-events: none;
 }
 .bar.top button { pointer-events: auto; }
-.bar.bottom { bottom: 0; padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
+.bar.bottom { bottom: 0; padding-bottom: max(.5rem, var(--safe-b)); }
 
 .readings {
   display: flex; flex-wrap: wrap; align-items: center; gap: .1rem 1rem; padding: .5rem .9rem .3rem;
@@ -211,13 +230,13 @@ main p + p, main p + .button { margin-top: 1rem; }
 .alert {
   position: absolute; z-index: 2; top: max(4.5rem, 18%); left: 50%; transform: translateX(-50%); width: max-content;
   max-width: 90%; padding: .7rem 1.5rem .45rem; background: var(--danger); color: #fff; border-radius: 6px;
-  font-size: clamp(1.5rem, 5vw, 2.5rem); font-weight: 850; line-height: 1.1; text-align: center; pointer-events: none;
+  font-size: clamp(1.5rem, 5cqw, 2.5rem); font-weight: 850; line-height: 1.1; text-align: center; pointer-events: none;
 }
 .alert.is-calm { background: var(--paint); color: var(--ink); }
 /* The vehicle in front, on the other side from the signs. */
 .lead {
-  position: absolute; z-index: 1; left: max(.5rem, env(safe-area-inset-left));
-  top: calc(max(.5rem, env(safe-area-inset-top)) + 4rem); display: grid; padding: .65rem .9rem .45rem;
+  position: absolute; z-index: 1; left: max(.5rem, var(--safe-l));
+  top: calc(max(.5rem, var(--safe-t)) + 4rem); display: grid; padding: .65rem .9rem .45rem;
   background: rgb(0 0 0 / .72); border-radius: 6px; font-weight: 650; line-height: 1.25; pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
@@ -226,14 +245,14 @@ main p + p, main p + .button { margin-top: 1rem; }
 .lead.is-close { background: var(--highway); color: var(--ink); }
 .lead-warning { font-weight: 800; font-size: 1.125rem; }
 .notice {
-  position: absolute; z-index: 3; left: 50%; bottom: calc(8.75rem + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  position: absolute; z-index: 3; left: 50%; bottom: calc(8.75rem + var(--safe-b)); transform: translateX(-50%);
   width: max-content; max-width: 90%; padding: .65rem 1.1rem .45rem; background: var(--paint); color: var(--ink); border-radius: 6px;
   font-weight: 600;
 }
 
 .tune {
-  position: absolute; z-index: 2; right: max(.5rem, env(safe-area-inset-right)); top: max(.5rem, env(safe-area-inset-top));
-  bottom: calc(8.5rem + env(safe-area-inset-bottom)); width: min(21rem, calc(100% - 1rem)); overflow-y: auto;
+  position: absolute; z-index: 2; right: max(.5rem, var(--safe-r)); top: max(.5rem, var(--safe-t));
+  bottom: calc(8.5rem + var(--safe-b)); width: min(21rem, calc(100% - 1rem)); overflow-y: auto;
   background: rgb(18 23 25 / .94); border-radius: 6px; padding: .5rem 1rem 1rem; overscroll-behavior: contain;
 }
 .tune-head { display: flex; justify-content: space-between; align-items: center; }
@@ -251,11 +270,11 @@ main p + p, main p + .button { margin-top: 1rem; }
 
 /* The signs last seen, down the side of the picture. */
 .signs {
-  position: absolute; z-index: 1; right: max(.5rem, env(safe-area-inset-right));
-  top: calc(max(.5rem, env(safe-area-inset-top)) + 4rem); margin: 0; padding: 0; list-style: none; width: 6.5rem;
+  position: absolute; z-index: 1; right: max(.5rem, var(--safe-r));
+  top: calc(max(.5rem, var(--safe-t)) + 4rem); margin: 0; padding: 0; list-style: none; width: 6.5rem;
   display: grid; gap: .4rem; pointer-events: none;
 }
-.signs.is-left { right: auto; left: calc(max(.5rem, env(safe-area-inset-left)) + 10rem); }
+.signs.is-left { right: auto; left: calc(max(.5rem, var(--safe-l)) + 10rem); }
 .signs li {
   padding: .5rem .4rem .35rem; background: rgb(0 0 0 / .72); border-radius: 6px; font-size: .8125rem; font-weight: 650;
   line-height: 1.15; text-align: center;
@@ -264,24 +283,24 @@ main p + p, main p + .button { margin-top: 1rem; }
 .signs li:first-child { font-size: .9375rem; }
 .signs li:first-child .sign-icon { width: 5.25rem; }
 
-@media (max-width: 760px) and (orientation: portrait) {
+@container live (max-width: 760px) and (orientation: portrait) {
   /* The readings wrap onto several lines here. */
-  .lead, .signs { top: calc(max(.5rem, env(safe-area-inset-top)) + 7rem); }
+  .lead, .signs { top: calc(max(.5rem, var(--safe-t)) + 7rem); }
   .tune { top: auto; left: .5rem; width: auto; height: 42%; }
 }
 /* A phone on its side is short, so both rows share one line. */
-@media (max-height: 480px) {
+@container live (max-height: 480px) {
   .bar.bottom { display: flex; gap: .5rem; align-items: flex-end; }
   .bar.bottom .tools, .bar.bottom .modes { flex: 0 1 auto; margin: 0; }
   .tools { min-width: 40%; }
   .tool { height: 3rem; min-width: 3.75rem; font-size: .75rem; gap: .15rem; }
   .tool svg { width: 1.125rem; height: 1.125rem; }
-  .tune { bottom: calc(4rem + env(safe-area-inset-bottom)); }
-  .lead { top: calc(max(.5rem, env(safe-area-inset-top)) + 3.5rem); padding: .5rem .75rem .3rem; }
+  .tune { bottom: calc(4rem + var(--safe-b)); }
+  .lead { top: calc(max(.5rem, var(--safe-t)) + 3.5rem); padding: .5rem .75rem .3rem; }
   .lead strong { font-size: 1.75rem; }
-  .signs { top: max(.5rem, env(safe-area-inset-top)); }
+  .signs { top: max(.5rem, var(--safe-t)); }
   .signs li:nth-child(n + 3) { display: none; }
-  .notice { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+  .notice { bottom: calc(4.5rem + var(--safe-b)); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

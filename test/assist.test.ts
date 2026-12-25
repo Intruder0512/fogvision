@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DriveAssist, estimateDistance, roundDistance, type AssistInput, type AssistOptions } from '../src/engine/assist'
+import { DriveAssist, estimateDistance, horizonAt, isOwnCar, roundDistance, type AssistInput, type AssistOptions } from '../src/engine/assist'
 import { LaneFinder, type GreyPicture, type Lanes } from '../src/engine/lanes'
 import type { Track } from '../src/engine/tracker'
 
@@ -57,8 +57,20 @@ describe('vehicle in front', () => {
     expect(leadOf([car(25, 1.4, 1)], lane(1.7, 1.8))).toBe(1)
     expect(leadOf([car(25, 1.6, 1)], lane(2.4, 1.1))).toBeNull()
   })
-  it('ignores the bonnet, people and animals', () => {
-    expect(leadOf([{ ...car(3), x: 0, w: 1, y: 0.7, h: 0.3 }, { ...car(9), group: 'animal', label: 'Cow' }])).toBeNull()
+  it('ignores people and animals', () => {
+    expect(leadOf([{ ...car(9), group: 'animal', label: 'Cow' }])).toBeNull()
+  })
+  it('tells the own dashboard from a vehicle, also when the camera is tilted', () => {
+    const level = horizonAt(0, ASPECT, 1)
+    // Boxes the detector gave for an instrument hood and a windscreen edge in a real recording.
+    expect(isOwnCar({ x: 0.14, y: 0.73, w: 0.4, h: 0.27 }, level)).toBe(true)
+    expect(isOwnCar({ x: 0, y: 0.45, w: 1, h: 0.55 }, level)).toBe(true)
+    expect(isOwnCar({ x: 0.75, y: 0.49, w: 0.25, h: 0.36 }, level)).toBe(false)
+    for (const tilt of [-10, 0, 10]) {
+      const horizon = horizonAt(tilt, ASPECT, 1)
+      // A car whose wheels are just below the picture.
+      expect(isOwnCar({ x: 0.3, y: horizon - 0.05, w: 0.4, h: 1.05 - horizon }, horizon)).toBe(false)
+    }
   })
 })
 
@@ -153,4 +165,22 @@ describe('lane finder', () => {
       expect(f.update({ data: new Uint8Array(480 * 270).fill(90), width: 480, height: 270 }, t)).toBeNull()
     }
   })
+})
+
+it('does not take the edge of the dashboard for a lane line', () => {
+  const width = 480
+  const height = 270
+  const data = new Uint8Array(width * height).fill(90)
+  // Two bright edges on the instrument hood, below 75% of the picture.
+  for (let y = Math.ceil(height * 0.75); y < height; y++) {
+    for (const x of [240 - (y - 130) * 0.8, 240 + (y - 130) * 0.8]) data.fill(230, y * width + Math.round(x) - 3, y * width + Math.round(x) + 3)
+  }
+  const search = (floor?: number) => {
+    const finder = new LaneFinder()
+    let lanes = null
+    for (let t = 0; t < 3000; t += 100) lanes = finder.update({ data, width, height }, t, floor)
+    return lanes
+  }
+  expect(search()).not.toBeNull()
+  expect(search(0.73)).toBeNull()
 })

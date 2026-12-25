@@ -45,12 +45,23 @@ describe('closing warning', () => {
 })
 
 describe('tracking', () => {
-  it('ignores a detection seen only once and keeps one id', () => {
+  it('waits for a second look at a doubtful detection and keeps one id', () => {
     const tracker = new Tracker()
-    expect(tracker.update([car(0.3)], 0)).toHaveLength(0)
+    expect(tracker.update([{ ...car(0.3), score: 0.5 }], 0)).toHaveLength(0)
     const [a] = tracker.update([car(0.3)], 100)
     const [b] = tracker.update([car(0.3, 0.42)], 200)
     expect(b.id).toBe(a.id)
+  })
+  it('shows a clear detection at once', () => {
+    expect(new Tracker().update([car(0.3)], 0)).toHaveLength(1)
+  })
+  it('moves a box along between two detections', () => {
+    const tracker = new Tracker()
+    for (let t = 0; t <= 2000; t += 250) tracker.update([car(0.3, 0.1 + t / 10_000)], t)
+    // 0.1 a second: at 2.2 s the car is at 0.32, though it was last seen at 0.3.
+    expect(tracker.at(2200)[0].x).toBeCloseTo(0.32, 2)
+    // It does not run away when the detector stops answering.
+    expect(tracker.at(60_000)[0].x).toBeLessThan(0.36)
   })
   it('keeps an object through a short gap, then drops it', () => {
     const tracker = new Tracker()
@@ -94,18 +105,18 @@ describe('detector input and output', () => {
     const n = INPUT_SIZE
     const rgba = new Uint8Array(n * n * 4)
     rgba.set([10, 20, 30, 255], (n - 1) * n * 4)   // Last row in memory is the top of the picture.
-    const out = toInput(rgba)
+    const out = toInput(rgba, n, n)
     expect([out[0], out[n * n], out[2 * n * n]]).toEqual([30, 20, 10])
   })
   it('decodes a box and merges a duplicate with another vehicle name', () => {
-    const raw = new Float32Array(3549 * 85)
+    const raw = new Float32Array((52 * 32 + 26 * 16 + 13 * 8) * 85)
     const put = (row: number, cls: number, score: number) => {
       raw.set([0.5, 0.5, Math.log(4), Math.log(4), 1], row * 85)
       raw[row * 85 + 5 + cls] = score
     }
     put(52 * 20 + 20, 2, 0.9)
     put(52 * 20 + 21, 7, 0.6)
-    const found = decode(raw, 416, 234, 0.35)
+    const found = decode(raw, { inputWidth: 416, inputHeight: 256, width: 416, height: 234 }, 0.35)
     expect(found).toHaveLength(1)
     expect(found[0]).toMatchObject({ label: 'Car', group: 'vehicle' })
     expect(found[0].x * 416).toBeCloseTo(148)
