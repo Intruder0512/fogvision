@@ -11,3 +11,4 @@ training/*.pkl
 training/*.np?
 training/*.keras
 __pycache__/
+*.tsbuildinfo
