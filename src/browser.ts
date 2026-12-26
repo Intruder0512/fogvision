@@ -14,25 +14,43 @@ export function unlockSound() {
 
 /** Each warning has its own sound, so it can be told apart without looking. */
 const SOUNDS = {
-  closing: { notes: [1040, 1040], length: 0.13, volume: 0.35 },
-  drift: { notes: [520, 520, 520], length: 0.1, volume: 0.35 },
-  gap: { notes: [780], length: 0.2, volume: 0.25 },
-  moved: { notes: [660, 880], length: 0.16, volume: 0.25 },
+  /** Very fast and high: something grows quickly right ahead. */
+  closing: { notes: [1320, 1320, 1320], length: 0.09, wave: 'square', volume: 0.5 },
+  /** Two beeps, like a parking sensor. */
+  near: { notes: [1000, 1000], length: 0.13, wave: 'square', volume: 0.4 },
+  /** One lower beep. */
+  gap: { notes: [780], length: 0.3, wave: 'square', volume: 0.3 },
+  drift: { notes: [440, 440, 440], length: 0.12, wave: 'sawtooth', volume: 0.45 },
+  /** Three rising notes. */
+  moved: { notes: [660, 880, 1175], length: 0.2, wave: 'triangle', volume: 0.95 },
+} satisfies Record<string, { notes: number[]; length: number; wave: OscillatorType; volume: number }>
+
+export type SoundName = keyof typeof SOUNDS
+
+export function play(name: SoundName) {
+  if (!audio) return
+  if (audio.state === 'running') return ring(audio, name)
+  // A call, another app or the camera starting can pause the sound. Late is worse than silent, though.
+  const asked = performance.now()
+  const context = audio
+  void context.resume().then(() => {
+    if (performance.now() - asked < 1000) ring(context, name)
+  }).catch(() => {})
 }
 
-export function play(name: keyof typeof SOUNDS) {
-  if (audio?.state !== 'running') return
-  const { notes, length, volume } = SOUNDS[name]
+function ring(context: AudioContext, name: SoundName) {
+  const { notes, length, wave, volume } = SOUNDS[name]
   notes.forEach((frequency, i) => {
-    const start = audio!.currentTime + i * (length + 0.05)
-    const tone = audio!.createOscillator()
-    const level = audio!.createGain()
+    const start = context.currentTime + 0.02 + i * (length + 0.05)
+    const tone = context.createOscillator()
+    const level = context.createGain()
+    tone.type = wave
     tone.frequency.value = frequency
     level.gain.setValueAtTime(0, start)
     level.gain.linearRampToValueAtTime(volume, start + 0.01)
     level.gain.setValueAtTime(volume, start + length - 0.03)
     level.gain.linearRampToValueAtTime(0, start + length)
-    tone.connect(level).connect(audio!.destination)
+    tone.connect(level).connect(context.destination)
     tone.start(start)
     tone.stop(start + length + 0.01)
   })

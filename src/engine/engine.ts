@@ -4,6 +4,7 @@ import { DriveAssist, horizonAt, isOwnCar, type AssistOptions, type AssistReadin
 import { Detector, type ModelId } from './detector'
 import { chooseMode, type FogReading } from './fog'
 import { LaneFinder } from './lanes'
+import { StillMeter } from './still'
 import { FogPipeline, type FrameSource } from './pipeline'
 import { INPUT_SIZE, INPUT_STEP } from './yolox'
 import { mixParams, PRESETS, type ModeId, type Params, type PresetId } from './presets'
@@ -73,8 +74,9 @@ export class FogEngine {
   private raf = 0
   private sourceVersion = 0
   private turn: Turn = 0
-  /** Degrees that the camera looks above the horizon. */
-  private tilt = 0
+  /** Degrees that the camera looks above the horizon. Null without a motion sensor. */
+  private tilt: number | null = null
+  private stillMeter = new StillMeter()
 
   private mode: ModeId = 'dense'
   private target: Params = PRESETS.dense
@@ -183,8 +185,9 @@ export class FogEngine {
   }
 
   /** Not a reason to draw again: it changes all the time. */
-  setTilt(degrees: number) {
-    this.tilt = degrees
+  setTilt(degrees: number | null) {
+    // Smoothed, because bumps and braking disturb the sensor.
+    this.tilt = degrees === null || this.tilt === null ? degrees : this.tilt + (degrees - this.tilt) * 0.05
   }
 
   /** The part of the element that the picture covers. */
@@ -344,7 +347,7 @@ export class FogEngine {
         this.detections++
         if (this.detectionVersion !== this.sourceVersion || !this.source || !this.pipeline) return this.redraw()
         const aspect = this.pipeline.width / this.pipeline.height
-        const horizon = horizonAt(this.status.source === 'camera' ? this.tilt : 0, aspect, this.zoom)
+        const horizon = horizonAt(this.tilt ?? 0, aspect, this.zoom)
         for (const d of all) {
           if (d.group !== 'vehicle' || d.w > 0.85 || !isOwnCar(d, horizon)) continue
           const top = this.dashboard ? Math.min(d.y, this.dashboard.top + 0.01) : d.y
@@ -408,17 +411,21 @@ export class FogEngine {
     if (this.dashboard && now - this.dashboard.t > DASHBOARD_MS) this.dashboard = null
     // Edges of the dashboard look like lines on the road.
     const floor = this.dashboard ? Math.min(0.95, this.dashboard.top - 0.01) : 0.95
+    const aspect = picture.width / picture.height
+    const level = this.tilt === null ? undefined : horizonAt(this.tilt, aspect, this.zoom)
     let lanes = null
+    let still = null
     if (photo) {
       // The lane finder wants to see lines hold still for a while, which they do in a photo.
       this.laneFinder.reset()
-      for (let t = 0; t <= 1500; t += 100) lanes = this.laneFinder.update(picture, t, floor)
+      for (let t = 0; t <= 1500; t += 100) lanes = this.laneFinder.update(picture, t, floor, level)
       this.driveAssist.reset()
     } else {
-      lanes = this.laneFinder.update(picture, now, floor)
+      lanes = this.laneFinder.update(picture, now, floor, level)
+      still = this.stillMeter.update(picture, now, this.tracks, lanes?.floor ?? Math.min(floor, 0.8))
     }
     this.showAssist(this.driveAssist.update({
-      tracks: this.tracks, lanes, speed: this.speedMeter.speed, aspect: picture.width / picture.height,
+      tracks: this.tracks, lanes, speed: this.speedMeter.speed, still, aspect,
       zoom: this.zoom, now,
     }, this.assistOptions))
   }
@@ -435,6 +442,7 @@ export class FogEngine {
 
   private clearAssist() {
     this.dashboard = null
+    this.stillMeter.reset()
     this.driveAssist.reset()
     this.laneFinder.reset()
     if (this.status.assist) this.update({ assist: null, speed: null })
@@ -727,7 +735,7 @@ export class FogEngine {
 /** What the interface shows of a reading, for telling whether it changed. */
 function assistKey({ lead, lanes, drift, moved }: AssistReading): string {
   return [
-    lead?.label, lead && Math.round(lead.metres * 2), lead?.gap?.toFixed(1), lead?.tooClose, lanes !== null, drift, moved,
+    lead?.label, lead && Math.round(lead.metres * 2), lead?.gap?.toFixed(1), lead?.close, lanes !== null, drift, moved,
   ].join()
 }
 

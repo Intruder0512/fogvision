@@ -18,6 +18,8 @@ export interface AssistInput {
   lanes: Lanes | null
   /** Metres a second, or null when it is not known. */
   speed: number | null
+  /** Whether the picture shows the car standing still, or null when it cannot be told. */
+  still?: boolean | null
   /** Width divided by height of the picture. */
   aspect: number
   zoom: number
@@ -30,7 +32,8 @@ export interface Lead {
   metres: number
   /** Seconds until the car reaches the place where that vehicle is now. Null below 20 km/h. */
   gap: number | null
-  tooClose: boolean
+  /** 1 is too close. 2 is so close that you should act now. */
+  close: 0 | 1 | 2
 }
 
 export interface AssistReading {
@@ -97,7 +100,10 @@ export class DriveAssist {
   private distances = new Map<number, { z: number; t: number }>()
   private leadId: number | null = null
   private closeSince: number | null = null
-  private tooClose = false
+  private close: 0 | 1 | 2 = 0
+  private closeId: number | null = null
+  private path: { t: number; z: number }[] = []
+  private drivingSince: number | null = null
   private standing: { id: number; since: number; z: number } | null = null
   private awaySince: number | null = null
   private movedUntil = 0
@@ -111,7 +117,10 @@ export class DriveAssist {
     this.distances.clear()
     this.leadId = null
     this.closeSince = null
-    this.tooClose = false
+    this.close = 0
+    this.closeId = null
+    this.path = []
+    this.drivingSince = null
     this.standing = null
     this.awaySince = null
     this.movedUntil = 0
@@ -123,6 +132,7 @@ export class DriveAssist {
 
   update(input: AssistInput, o: AssistOptions): AssistReading {
     const found = this.findLead(input, o.distanceScale)
+    if (!found) this.close = 0
     const lead = found && this.withGap(found, input, o.gap)
     return {
       lead, lanes: input.lanes,
@@ -148,7 +158,7 @@ export class DriveAssist {
       this.distances.set(t.id, { z, t: i.now })
       if (!this.inPath(t, z, i, focal)) continue
       const metres = z * scale
-      if (!best || metres < best.metres) best = { id: t.id, label: t.label, metres, gap: null, tooClose: false }
+      if (!best || metres < best.metres) best = { id: t.id, label: t.label, metres, gap: null, close: 0 }
     }
     for (const id of this.distances.keys()) if (!present.has(id)) this.distances.delete(id)
     this.leadId = best?.id ?? null
@@ -172,18 +182,43 @@ export class DriveAssist {
     return Math.abs(sideways) < (kept ? HALF_PATH + 0.6 : HALF_PATH) + 0.015 * z
   }
 
-  private withGap(lead: Lead, { speed, now }: AssistInput, warn: boolean): Lead {
-    if (speed === null || speed < 20 * KMH) {
+  private withGap(lead: Lead, input: AssistInput, warn: boolean): Lead {
+    const { speed, now } = input
+    if (lead.id !== this.closeId) {
+      this.closeId = lead.id
       this.closeSince = null
-      this.tooClose = false
-      return lead
+      this.close = 0
+      this.path = []
     }
-    const gap = lead.metres / speed
-    if (gap < 2) this.closeSince ??= now
-    else this.closeSince = null
-    if (this.closeSince !== null && now - this.closeSince >= 1500) this.tooClose = true
-    else if (gap > 2.3) this.tooClose = false
-    return { ...lead, gap, tooClose: warn && this.tooClose }
+    this.path = this.path.filter((p) => now - p.t <= 1200)
+    this.path.push({ t: now, z: lead.metres })
+    const gap = speed === null || speed < 20 * KMH ? null : lead.metres / speed
+
+    let level: 0 | 1 | 2 = 0
+    if (gap !== null) {
+      // A little slack on the way out, so the warning does not flicker.
+      level = gap < 1 ? 2 : gap < (this.close ? 2.3 : 2) ? 1 : 0
+    } else if (this.approaching(now) && !(input.still || (speed !== null && speed < 0.8))) {
+      // Slow traffic, or no speed: short gaps are normal, so only rolling towards someone counts.
+      const far = speed === null ? 2 : 1
+      level = lead.metres < 3 * far ? 2 : lead.metres < 5 * far ? 1 : 0
+    }
+    if (!level) {
+      this.closeSince = null
+      this.close = 0
+    } else {
+      this.closeSince ??= now
+      // It must stay so for a moment, as one wrong box can look close.
+      if (this.close || now - this.closeSince >= (gap === null ? 400 : level === 2 ? 700 : 1500)) this.close = level
+    }
+    return { ...lead, gap, close: warn ? this.close : 0 }
+  }
+
+  /** True when the vehicle in front has come nearer by more than half a metre a second. */
+  private approaching(now: number): boolean {
+    const first = this.path[0]
+    const last = this.path[this.path.length - 1]
+    return now - first.t >= 600 && (first.z - last.z) / ((now - first.t) / 1000) > 0.5
   }
 
   // ---- Leaving the lane ----
@@ -212,30 +247,37 @@ export class DriveAssist {
 
   // ---- Waiting behind someone ----
 
-  private watchStandstill(lead: Lead | null, { speed, now }: AssistInput): boolean {
-    // Without a known speed, a gap that opens in moving traffic would look the same.
-    if (speed === null || speed > 1.2) {
+  private watchStandstill(lead: Lead | null, { speed, still, now }: AssistInput): boolean {
+    // The picture knows first. The phone's speed settles it when both are known and the car clearly drives.
+    const standing = speed === null ? still === true : speed <= 1.2 || (still === true && speed < 4)
+    if (!standing) {
+      // One odd picture, such as a bus going past, does not count as driving off.
+      this.drivingSince ??= now
+      if (now - this.drivingSince < 700 && (speed === null || speed < 4)) return now < this.movedUntil
       this.standing = null
       this.movedUntil = 0
       return false
     }
-    if (lead && lead.metres < 12 && (!this.standing || this.standing.id !== lead.id)) {
-      this.standing = { id: lead.id, since: now, z: lead.metres }
-      this.awaySince = null
-    } else if (lead && this.standing) {
-      const s = this.standing
-      const away = lead.metres > s.z * 1.25 && lead.metres - s.z > 1.2
-      if (!away) {
+    this.drivingSince = null
+    if (!lead) return now < this.movedUntil
+    const s = this.standing
+    // The detector may lose a vehicle for a moment and give it a new number.
+    if (s && s.id !== lead.id && Math.abs(lead.metres - s.z) < 0.3 * s.z) s.id = lead.id
+    if (!s || s.id !== lead.id) {
+      if (lead.metres < 12) {
+        this.standing = { id: lead.id, since: now, z: lead.metres }
         this.awaySince = null
-        // Settle on the usual distance, but do not creep along with a vehicle that is leaving.
-        if (now - s.since < 3000 || lead.metres < s.z) s.z += (lead.metres - s.z) * 0.2
-      } else {
-        this.awaySince ??= now
-        if (now - s.since >= 3000 && now - this.awaySince >= 500) {
-          this.movedUntil = now + 5000
-          this.standing = null
-        }
       }
+    } else if (lead.metres > s.z * 1.25 && lead.metres - s.z > 1.2) {
+      this.awaySince ??= now
+      if (now - s.since >= 2000 && now - this.awaySince >= 500) {
+        this.movedUntil = now + 5000
+        this.standing = null
+      }
+    } else {
+      this.awaySince = null
+      // Settle on the usual distance, but do not creep along with a vehicle that is leaving.
+      if (now - s.since < 2000 || lead.metres < s.z) s.z += (lead.metres - s.z) * 0.2
     }
     return now < this.movedUntil
   }

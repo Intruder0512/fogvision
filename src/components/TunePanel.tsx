@@ -1,13 +1,18 @@
-import { X } from 'lucide-react'
+import { Volume2, X } from 'lucide-react'
+import { play, unlockSound, type SoundName } from '../browser'
 import { PARAM_SPECS, type Params } from '../engine/presets'
 import type { AssistOptions } from '../engine/assist'
 import type { ModelId } from '../engine/detector'
 import type { CameraFeatures } from '../engine/engine'
 
 const ASSIST_CHECKS: ['gap' | 'drift' | 'moved', string, string][] = [
-  ['gap', 'Too close', 'Less than 2 seconds behind, above 20 km/h. Needs location.'],
+  ['gap', 'Too close', 'Beeps once under 2 seconds behind, and keeps beeping under 1. In slow traffic, when you roll up close.'],
   ['drift', 'Lane drift', 'Needs clear lane lines. Quiet below 30 km/h.'],
-  ['moved', 'Vehicle ahead has moved', 'When you are standing still. Needs location.'],
+  ['moved', 'Vehicle ahead has moved', 'Three rising notes, when you are standing still.'],
+]
+
+const SOUND_TESTS: [SoundName, string][] = [
+  ['gap', 'Too close'], ['near', 'Very close'], ['closing', 'Closing in'], ['moved', 'Vehicle moved'], ['drift', 'Lane drift'],
 ]
 
 export function TunePanel({
@@ -62,6 +67,20 @@ export function TunePanel({
               <span>{name} <small>{note}</small></span>
             </label>
           ))}
+          <p className="hint">Tap to hear each sound. Turn up the phone's media volume if it is too quiet.</p>
+          <div className="sound-tests">
+            {SOUND_TESTS.map(([sound, name]) => (
+              <button
+                key={sound}
+                onClick={() => {
+                  unlockSound()
+                  play(sound)
+                }}
+              >
+                <Volume2 aria-hidden="true" />{name}
+              </button>
+            ))}
+          </div>
           <Slider
             name="Distance correction" min={0.5} max={2} step={0.05} digits={2} value={assist.distanceScale}
             onChange={(distanceScale) => onAssist({ ...assist, distanceScale })}

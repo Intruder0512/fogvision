@@ -51,7 +51,7 @@ export function drawLanes(ctx: CanvasRenderingContext2D, assist: AssistReading |
   if (!lanes) return
   const x0 = lanes.x * w
   const y0 = lanes.y * h
-  const near = h * 0.97 - y0
+  const near = h * lanes.floor - y0
   const far = near * 0.18
   ctx.lineCap = 'round'
   for (const side of ['left', 'right'] as const) {

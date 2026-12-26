@@ -11,7 +11,9 @@ const car = (h: number, x = 0.4): Detection => ({ x, y: 0.5 - h / 2, w: 0.2, h, 
 function approach(tracker: Tracker, startSeconds: number, x?: number, every = 100) {
   let tracks = tracker.update([], 0)
   for (let ms = 0; ms <= 1800; ms += every) {
-    tracks = tracker.update([car((0.2 * startSeconds) / (startSeconds - ms / 1000), x)], ms)
+    const h = (0.2 * startSeconds) / (startSeconds - ms / 1000)
+    const w = 0.7 * h
+    tracks = tracker.update([{ ...car(h), w, x: (x ?? 0.5) - (x ? 0 : w / 2) }], ms)
   }
   return tracks
 }
@@ -35,6 +37,13 @@ describe('closing warning', () => {
   it('stays quiet for something off to the side', () => {
     expect(approach(new Tracker(), 3, 0.7)[0].danger).toBe(false)
   })
+  it('stays quiet when a box only gets taller, as when a car is taken for a bus', () => {
+    const tracker = new Tracker()
+    for (let i = 0; i < 20; i++) {
+      const tracks = tracker.update([car(0.2 + Math.min(8, Math.max(0, i - 8)) * 0.02)], i * 100)
+      expect(tracks.some((t) => t.danger)).toBe(false)
+    }
+  })
   it('stays quiet at a steady distance, even when boxes jitter', () => {
     const tracker = new Tracker()
     for (let i = 0; i < 100; i++) {
@@ -52,6 +61,16 @@ describe('tracking', () => {
     const [b] = tracker.update([car(0.3, 0.42)], 200)
     expect(b.id).toBe(a.id)
   })
+  it('keeps one box on something that crosses fast', () => {
+    const tracker = new Tracker()
+    // Each time it is one whole box further, so the boxes never overlap.
+    const ids = [0, 1, 2, 3, 4].map((i) => {
+      const tracks = tracker.update([{ ...car(0.2, 0.1 + i * 0.16), w: 0.14 }], i * 250)
+      expect(tracks).toHaveLength(1)
+      return tracks[0].id
+    })
+    expect(new Set(ids).size).toBe(1)
+  })
   it('shows a clear detection at once', () => {
     expect(new Tracker().update([car(0.3)], 0)).toHaveLength(1)
   })
@@ -65,8 +84,7 @@ describe('tracking', () => {
   })
   it('keeps an object through a short gap, then drops it', () => {
     const tracker = new Tracker()
-    tracker.update([car(0.3)], 0)
-    tracker.update([car(0.3)], 100)
+    for (const t of [-200, -100, 0, 100]) tracker.update([car(0.3)], t)
     expect(tracker.update([], 200)).toHaveLength(1)
     for (const t of [300, 400, 500]) tracker.update([], t)
     expect(tracker.update([], 600)).toHaveLength(0)

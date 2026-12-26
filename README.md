@@ -18,9 +18,9 @@ Based on [Fog Vision by Narendra Sisodiya](https://github.com/nsisodiya/fog-visi
 | Object detection | YOLOX finds vehicles, people and animals. Everything else is ignored on purpose. In fog it searches the cleared picture, whatever mode is on screen |
 | Indian road signs | Finds and reads 71 signs from the Indian standard (IRC:67): 14 speed limits, 22 rules and 35 warnings. They stay in a panel at the side of the screen after you pass: 12 seconds, or 60 for a speed limit. Direction boards and signs in other shapes are ignored |
 | Vehicle in front | Marks the vehicle in your path and shows its rough distance |
-| Too close | Shows the gap in seconds and warns when it stays under 2 seconds, above 20 km/h |
+| Too close | Shows the gap in seconds and beeps when it stays under 2 seconds, above 20 km/h. Keeps beeping under 1 second, or when you roll up close in slow traffic |
 | Lane drift | Finds the painted lines of your lane and beeps when you cross one, above 30 km/h |
-| Vehicle ahead has moved | Tells you when the vehicle in front drives off while you stand still |
+| Vehicle ahead has moved | Tells you when the vehicle in front drives off while you stand still. The picture shows whether you stand still, so it works without location |
 | Closing warning | Beeps and shows a red banner when an object straight ahead would be reached in under 2.5 seconds. It uses how fast the object grows, so no distance or camera calibration is needed |
 | Fog meter and Auto mode | Estimates how thick the fog is and picks Light fog, Dense fog, Night boost or Off |
 | Pictures and video | Saves what is on screen, boxes included. Recordings stop after 10 minutes and have no sound |
@@ -53,7 +53,7 @@ fog. It cannot see your indicator, so a planned lane change can also trigger it.
 
 **Speed** comes from the phone's location, so the browser asks for permission. It is used only while
 the camera runs with Assist on, and is never stored or sent. Without it, distance and lane drift still
-work, but not the gap in seconds or "vehicle ahead has moved".
+work, but not the gap in seconds.
 
 ## Run it
 

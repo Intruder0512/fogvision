@@ -33,7 +33,7 @@ interface State extends Track {
   closingSince: number | null
   closingHits: number
   /** Recent heights, for measuring how fast the object grows. */
-  history: { t: number; h: number }[]
+  history: { t: number; h: number; w: number }[]
 }
 
 /** One look is enough when the detector is this sure. Otherwise the object must be seen twice. */
@@ -42,7 +42,7 @@ const SURE = 0.6
 const MAX_AHEAD_MS = 500
 const SIDES = ['x', 'y', 'w', 'h'] as const
 const MATCH_IOU = 0.25
-const MAX_MISSES = 3
+const MAX_MISSES = 2
 /** How far back growth is measured. Slow phones detect less often, so they get a longer window. */
 const HISTORY_MS = 1200
 const SLOW_HISTORY_MS = 3000
@@ -91,12 +91,26 @@ export class Tracker {
     pairs.sort((a, b) => b.score - a.score)
     const usedTracks = new Set<State>()
     const usedDetections = new Set<Detection>()
-    for (const { t, d } of pairs) {
-      if (usedTracks.has(t) || usedDetections.has(d)) continue
-      usedTracks.add(t)
-      usedDetections.add(d)
-      this.follow(t, d, now)
+    const pair = () => {
+      for (const { t, d } of pairs) {
+        if (usedTracks.has(t) || usedDetections.has(d)) continue
+        usedTracks.add(t)
+        usedDetections.add(d)
+        this.follow(t, d, now)
+      }
     }
+    pair()
+    // Something crossing fast no longer overlaps its last box. The nearest one of its size is it.
+    pairs.length = 0
+    for (const t of this.tracks) {
+      for (const d of detections) {
+        if (usedTracks.has(t) || usedDetections.has(d) || t.group !== d.group) continue
+        const jump = leap(expected.get(t)!, d)
+        if (jump < 1.5) pairs.push({ t, d, score: -jump })
+      }
+    }
+    pairs.sort((a, b) => b.score - a.score)
+    pair()
     for (const t of this.tracks) {
       if (usedTracks.has(t)) continue
       t.misses++
@@ -106,12 +120,13 @@ export class Tracker {
       t.closingHits = 0
       t.closingSince = null
     }
-    this.tracks = this.tracks.filter((t) => t.misses <= MAX_MISSES)
+    // Something seen only once or twice is dropped at once: it leaves no empty box behind.
+    this.tracks = this.tracks.filter((t) => t.misses <= (t.hits < 4 ? 0 : MAX_MISSES))
     for (const d of detections) {
       if (usedDetections.has(d)) continue
       this.tracks.push({
         ...d, id: this.nextId++, contact: null, danger: false, hits: 1, misses: 0, closingHits: 0, closingSince: null,
-        at: now, speed: { x: 0, y: 0, w: 0, h: 0 }, history: [{ t: now, h: d.h }],
+        at: now, speed: { x: 0, y: 0, w: 0, h: 0 }, history: [{ t: now, h: d.h, w: d.w }],
       })
     }
     return this.tracks.filter(shown).map(bare)
@@ -122,8 +137,9 @@ export class Tracker {
     let expected = ahead(t, now)
     // A jump: more likely another object than a sudden move, so no speed is taken from it.
     if (t.hits > 1 && iou(expected, d) < 0.4) {
+      const moves = seconds > 0.02 && t.group === d.group && leap(t, d) < 1.5
+      t.speed = { x: moves ? (0.5 * (d.x - t.x)) / seconds : 0, y: 0, w: 0, h: 0 }
       expected = d
-      t.speed = { x: 0, y: 0, w: 0, h: 0 }
     }
     for (const s of SIDES) {
       const off = d[s] - expected[s]
@@ -136,20 +152,36 @@ export class Tracker {
     else if (d.score > t.score + 0.1) Object.assign(t, { label: d.label, score: d.score })
     t.hits++
     t.misses = 0
-    t.history.push({ t: now, h: d.h })
+    // A sudden other shape is a new idea of the detector, such as car to bus, and not an approach.
+    const last = t.history[t.history.length - 1]
+    const shape = (d.w / d.h) * (last.h / last.w)
+    const hidden = d.x < 0.01 || d.x + d.w > 0.99
+    if (!hidden && (shape > 1.3 || shape < 1 / 1.3)) t.history = []
+    t.history.push({ t: now, h: d.h, w: d.w })
     t.history = t.history.filter((p, i, all) =>
       now - p.t <= (i >= all.length - MIN_POINTS ? SLOW_HISTORY_MS : HISTORY_MS))
 
     // Edges cut an object off, which makes its height meaningless.
     const cut = d.y < 0.01 && d.y + d.h > 0.99
     t.contact = cut ? null : timeToContact(t.history)
+    // What comes nearer grows in both directions, unless the edge of the picture hides its side.
+    const wider = hidden ? 0 : timeToContact(t.history.map((p) => ({ t: p.t, h: p.w })))
     const inPath = t.x < 0.62 && t.x + t.w > 0.38
-    const closing = t.contact !== null && t.contact < ALERT_SECONDS && inPath && t.h > 0.12
+    const closing = t.contact !== null && t.contact < ALERT_SECONDS && wider !== null && wider < 2 * ALERT_SECONDS && inPath && t.h > 0.12
     t.closingHits = closing ? t.closingHits + 1 : 0
     t.closingSince = closing ? t.closingSince ?? now : null
     // Seen twice at least, and for a fifth of a second, so one bad box does not raise an alarm.
     t.danger = t.closingHits >= 2 && now - t.closingSince! >= 200
   }
+}
+
+/** How far `d` lies from `b`, in box sizes. Infinite when it is too high, too low or another size. */
+function leap(b: Box, d: Box): number {
+  const w = (b.w + d.w) / 2
+  const h = (b.h + d.h) / 2
+  const size = (d.w * d.h) / (b.w * b.h)
+  if (size < 0.5 || size > 2 || Math.abs(d.y + d.h / 2 - b.y - b.h / 2) > 0.4 * h) return Infinity
+  return Math.abs(d.x + d.w / 2 - b.x - b.w / 2) / w
 }
 
 const shown = (t: State) => t.hits >= 2 || t.score >= SURE

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DriveAssist, estimateDistance, horizonAt, isOwnCar, roundDistance, type AssistInput, type AssistOptions } from '../src/engine/assist'
 import { LaneFinder, type GreyPicture, type Lanes } from '../src/engine/lanes'
+import { StillMeter } from '../src/engine/still'
 import type { Track } from '../src/engine/tracker'
 
 const ASPECT = 16 / 9
@@ -23,6 +24,7 @@ const input = (part: Partial<AssistInput>): AssistInput =>
 
 const lane = (leftMetres: number, rightMetres: number): Lanes => ({
   x: 0.5, y: 0.5, aspect: ASPECT, left: -leftMetres / 1.3, right: rightMetres / 1.3, leftMetres, rightMetres,
+  floor: 0.95,
 })
 
 describe('distance', () => {
@@ -83,11 +85,33 @@ describe('safe gap', () => {
   }
   it('is distance over speed', () => expect(run(30, 54, 0).gap).toBeCloseTo(2))
   it('warns only when it stays under two seconds', () => {
-    expect(run(20, 60, 1000).tooClose).toBe(false)
-    expect(run(20, 60, 2000).tooClose).toBe(true)
-    expect(run(50, 60, 4000).tooClose).toBe(false)
+    expect(run(20, 60, 1000).close).toBe(0)
+    expect(run(20, 60, 2000).close).toBe(1)
+    expect(run(12, 60, 2000).close).toBe(2)
+    expect(run(50, 60, 4000).close).toBe(0)
   })
-  it('is quiet in slow traffic', () => expect(run(4, 12, 5000)).toMatchObject({ gap: null, tooClose: false }))
+  it('is quiet in slow traffic', () => expect(run(4, 12, 5000)).toMatchObject({ gap: null, close: 0 }))
+})
+
+describe('rolling up to someone', () => {
+  const run = (metres: (s: number) => number, kmh: number | null, still: boolean | null = false) => {
+    const a = new DriveAssist()
+    let most = 0
+    for (let t = 0; t <= 6000; t += 100) {
+      const { lead } = a.update(input({ tracks: [car(metres(t / 1000))], speed: kmh === null ? null : kmh / 3.6, still, now: t }), ALL)
+      most = Math.max(most, lead!.close)
+    }
+    return most
+  }
+  it('warns in slow traffic only while getting nearer', () => {
+    expect(run((s) => 9 - s, 8)).toBe(1)
+    expect(run((s) => 8 - s, 8)).toBe(2)
+    expect(run(() => 2.5, 8)).toBe(0)
+  })
+  it('works without a speed, but not when the car stands still', () => {
+    expect(run((s) => 11 - s, null)).toBe(2)
+    expect(run((s) => 11 - s, null, true)).toBe(0)
+  })
 })
 
 describe('lane drift', () => {
@@ -113,10 +137,10 @@ describe('lane drift', () => {
 })
 
 describe('vehicle in front has moved', () => {
-  const run = (metres: (s: number) => number, speed: number | null = 0) => {
+  const run = (metres: (s: number) => number, speed: number | null = 0, still: boolean | null = null) => {
     const a = new DriveAssist()
     for (let t = 0; t <= 12_000; t += 200) {
-      if (a.update(input({ tracks: [car(metres(t / 1000))], speed, now: t }), ALL).moved) return t / 1000
+      if (a.update(input({ tracks: [car(metres(t / 1000))], speed, still, now: t }), ALL).moved) return t / 1000
     }
     return null
   }
@@ -124,6 +148,11 @@ describe('vehicle in front has moved', () => {
     const at = run((s) => 4 + Math.max(0, s - 6) * 1.5)
     expect(at).toBeGreaterThan(6)
     expect(at).toBeLessThan(9)
+  })
+  it('works without location when the picture stands still', () => {
+    const drivesOff = (s: number) => 4 + Math.max(0, s - 6) * 1.5
+    expect(run(drivesOff, null, true)).toBeGreaterThan(6)
+    expect(run(drivesOff, null, false)).toBeNull()
   })
   it('ignores jitter, moving traffic and an unknown speed', () => {
     expect(run((s) => 4 + 0.3 * Math.sin(s * 5))).toBeNull()
@@ -183,4 +212,24 @@ it('does not take the edge of the dashboard for a lane line', () => {
   }
   expect(search()).not.toBeNull()
   expect(search(0.73)).toBeNull()
+})
+
+describe('standing still', () => {
+  const run = (shift: (i: number) => number) => {
+    const meter = new StillMeter()
+    let still = null
+    for (let i = 0; i < 12; i++) {
+      const data = new Uint8Array(480 * 270)
+      for (let y = 0; y < 270; y++) {
+        for (let x = 0; x < 480; x++) {
+          const at = x + shift(i)
+          data[y * 480 + x] = 120 + 50 * Math.sin(at / 9) * Math.cos(y / 11) + 25 * Math.sin(at / 31) + ((x * 7 + y * 13 + i * 5) % 7)
+        }
+      }
+      still = meter.update({ data, width: 480, height: 270 }, i * 100, [], 0.8)
+    }
+    return still
+  }
+  it('is seen through noise and a shaking phone', () => expect(run((i) => i % 2)).toBe(true))
+  it('is not claimed while the view moves', () => expect(run((i) => i * 4)).toBe(false))
 })

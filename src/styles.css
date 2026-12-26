@@ -265,6 +265,12 @@ main p + p, main p + .button { margin-top: 1rem; }
 .slider { display: grid; grid-template-columns: 1fr auto; font-size: .9375rem; padding-top: .35rem; }
 .slider output { font-variant-numeric: tabular-nums; color: var(--highway); }
 .slider input { grid-column: 1 / -1; width: 100%; height: 2rem; margin: 0; accent-color: var(--highway); }
+.sound-tests { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; }
+.sound-tests button {
+  display: flex; align-items: center; gap: .4rem; min-height: 2.75rem; padding: 0 .75rem; border: 1px solid var(--fog);
+  border-radius: .25rem; background: none; color: inherit; font: inherit; font-size: .875rem; cursor: pointer;
+}
+.sound-tests svg { width: 1.1rem; height: 1.1rem; }
 .check { display: flex; align-items: flex-start; gap: .6rem; padding: .55rem 0; line-height: 1.35; }
 .check input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--highway); }
 

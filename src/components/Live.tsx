@@ -145,7 +145,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
     return () => {
       stop()
       setHeld(0)
-      engine.setTilt(0)
+      engine.setTilt(null)
     }
   }, [engine, live])
 
@@ -169,7 +169,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   const assist = status?.assist ?? null
   const drift = assist?.drift ?? null
   const moved = assist?.moved ?? false
-  const tooClose = assist?.lead?.tooClose ?? false
+  const close = assist?.lead?.close ?? 0
   useEffect(() => {
     if (drift && settings.sound) play('drift')
   }, [drift, settings.sound])
@@ -178,11 +178,18 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
   }, [moved, settings.sound])
   const lastGapSound = useRef(-Infinity)
   useEffect(() => {
-    // In heavy traffic the gap is short all the time, so this sound is kept rare.
-    if (!tooClose || !settings.sound || performance.now() - lastGapSound.current < 20_000) return
+    // "Closing in" has its own sound.
+    if (!close || danger || !settings.sound) return
+    if (close === 2) {
+      play('near')
+      const timer = setInterval(() => play('near'), 1200)
+      return () => clearInterval(timer)
+    }
+    // In heavy traffic the gap is short most of the time, so this one is not repeated.
+    if (performance.now() - lastGapSound.current < 8000) return
     lastGapSound.current = performance.now()
     play('gap')
-  }, [tooClose, settings.sound])
+  }, [close, danger, settings.sound])
 
   useEffect(() => {
     if (!notice) return
@@ -321,6 +328,7 @@ export function Live({ opening, onLeave }: { opening: Opening | null; onLeave: (
               icon={settings.sound ? Volume2 : VolumeX} on={settings.sound}
               onClick={() => {
                 unlockSound()
+                if (!settings.sound) play('moved')
                 change({ sound: !settings.sound })
               }}
             >
@@ -450,11 +458,11 @@ function Readings({ status, settings }: { status: EngineStatus; settings: Settin
 /** The vehicle in front. Stays on screen when the controls are hidden. */
 function LeadCard({ lead }: { lead: Lead }) {
   return (
-    <div className={`lead${lead.tooClose ? ' is-close' : ''}`}>
+    <div className={`lead${lead.close ? ' is-close' : ''}`}>
       <span>{lead.label} ahead</span>
       <strong><small>about</small> {roundDistance(lead.metres)}</strong>
       {lead.gap !== null && <span>{lead.gap.toFixed(1)} s gap</span>}
-      {lead.tooClose && <span className="lead-warning">Too close</span>}
+      {lead.close > 0 && <span className="lead-warning">{lead.close === 2 ? 'Very close' : 'Too close'}</span>}
     </div>
   )
 }
